@@ -1,0 +1,30 @@
+{
+  "asset": {
+    "version": "1.0",
+    "generator": "pcd_to_3dtiles.py"
+  },
+  "geometricError": 32161.07974254416,
+  "root": {
+    "boundingVolume": {
+      "box": [
+        0,
+        0,
+        0,
+        10129.217615413014,
+        0,
+        0,
+        0,
+        9345.491780745797,
+        0,
+        0,
+        0,
+        8285.197428377345
+      ]
+    },
+    "geometricError": 32161.07974254416,
+    "refine": "ADD",
+    "content": {
+      "uri": "tile_0000.pnts"
+    }
+  }
+}

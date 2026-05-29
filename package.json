@@ -1,0 +1,31 @@
+{
+  "name": "cesium-vue-app",
+  "version": "1.0.0",
+  "description": "Cesium + Vue 3 三维地球应用",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview"
+  },
+  "keywords": [
+    "cesium",
+    "vue3",
+    "vite"
+  ],
+  "license": "ISC",
+  "dependencies": {
+    "@aws-sdk/client-s3": "^3.1056.0",
+    "@loaders.gl/core": "^4.4.2",
+    "@loaders.gl/las": "^4.4.2",
+    "@math.gl/types": "^4.1.0",
+    "cesium": "^1.141.0",
+    "geotiff": "^3.0.5",
+    "vue": "^3.5.34"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-vue": "^6.0.7",
+    "vite": "^8.0.14",
+    "vite-plugin-cesium": "^1.2.23"
+  }
+}
