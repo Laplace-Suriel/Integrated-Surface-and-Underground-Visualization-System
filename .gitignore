@@ -16,3 +16,6 @@ pkgs/
 
 # Logs
 *.log
+
+# Trae
+*.trae
