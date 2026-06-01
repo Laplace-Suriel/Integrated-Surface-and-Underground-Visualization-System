@@ -18,6 +18,7 @@
     "@aws-sdk/client-s3": "^3.1056.0",
     "@loaders.gl/core": "^4.4.2",
     "@loaders.gl/las": "^4.4.2",
+    "@loaders.gl/ply": "^4.4.2",
     "@math.gl/types": "^4.1.0",
     "cesium": "^1.141.0",
     "geotiff": "^3.0.5",
