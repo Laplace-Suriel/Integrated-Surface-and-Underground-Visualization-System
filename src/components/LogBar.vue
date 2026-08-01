@@ -44,39 +44,53 @@ const latestLog = computed(() => {
 </script>
 
 <style scoped>
+/* ── LogBar ── */
 .log-bar {
   position: fixed;
   bottom: 0;
   left: 0;
   right: 0;
   z-index: 1000;
-  background: rgba(20, 20, 28, 0.92);
-  backdrop-filter: blur(10px);
-  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  background: rgba(11, 13, 20, 0.88);
+  backdrop-filter: blur(16px) saturate(1.2);
+  -webkit-backdrop-filter: blur(16px) saturate(1.2);
+  border-top: 1px solid rgba(232, 237, 245, 0.06);
+  font-family: 'Inter', sans-serif;
   font-size: 12px;
-  color: #ccc;
+  color: #7A8499;
   cursor: pointer;
-  transition: height 0.2s;
+  transition: all 0.25s ease;
   max-height: 35vh;
   display: flex;
   flex-direction: column;
 }
 
+.log-bar:hover {
+  background: rgba(11, 13, 20, 0.92);
+}
+
 .log-bar.expanded {
-  height: auto;
+  max-height: 35vh;
 }
 
 .log-bar-header {
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 6px 16px;
+  padding: 7px 16px;
   min-height: 32px;
   user-select: none;
+  border-bottom: 1px solid transparent;
+  transition: border-color 0.25s;
+}
+
+.log-bar.expanded .log-bar-header {
+  border-bottom-color: rgba(232, 237, 245, 0.06);
 }
 
 .log-bar-icon {
   font-size: 11px;
+  opacity: 0.5;
 }
 
 .log-bar-status {
@@ -84,50 +98,66 @@ const latestLog = computed(() => {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  color: #aaa;
+  color: #7A8499;
   font-size: 12px;
+  font-weight: 400;
 }
 
 .log-bar-count {
-  background: rgba(255, 255, 255, 0.08);
-  padding: 0 6px;
-  border-radius: 4px;
+  font-family: 'JetBrains Mono', monospace;
   font-size: 10px;
-  color: #888;
+  background: rgba(232, 237, 245, 0.06);
+  padding: 1px 6px;
+  border-radius: 4px;
+  color: #5A6377;
+  min-width: 18px;
+  text-align: center;
 }
 
 .log-bar-arrow {
+  font-family: 'JetBrains Mono', monospace;
   font-size: 10px;
-  color: #666;
+  color: #5A6377;
+  transition: transform 0.2s ease;
+}
+
+.log-bar.expanded .log-bar-arrow {
+  transform: rotate(180deg);
 }
 
 .log-bar-body {
   overflow-y: auto;
-  padding: 0 16px 8px;
+  padding: 4px 16px 8px;
   display: flex;
   flex-direction: column;
-  gap: 2px;
-  max-height: calc(35vh - 32px);
+  gap: 1px;
+  max-height: calc(35vh - 33px);
 }
 
 .log-item {
   display: flex;
-  gap: 8px;
-  padding: 3px 6px;
+  gap: 10px;
+  padding: 4px 8px;
   border-radius: 4px;
-  font-family: 'Consolas', 'Courier New', monospace;
+  font-family: 'JetBrains Mono', monospace;
   font-size: 11px;
   line-height: 1.5;
+  transition: background 0.12s;
 }
 
-.log-item.info { color: #aaa; background: rgba(255,255,255,0.02); }
-.log-item.success { color: #4caf50; background: rgba(76,175,80,0.08); }
-.log-item.warn { color: #ff9800; background: rgba(255,152,0,0.08); }
-.log-item.error { color: #f44336; background: rgba(244,67,54,0.08); }
+.log-item:hover {
+  background: rgba(232, 237, 245, 0.03);
+}
+
+.log-item.info { color: #7A8499; }
+.log-item.success { color: #38D9A9; background: rgba(56, 217, 169, 0.06); }
+.log-item.warn { color: #F9735C; background: rgba(249, 115, 92, 0.06); }
+.log-item.error { color: #EF4444; background: rgba(239, 68, 68, 0.06); }
 
 .log-time {
-  color: #555;
+  color: #5A6377;
   flex-shrink: 0;
+  font-family: 'JetBrains Mono', monospace;
 }
 
 .log-msg {
@@ -135,13 +165,16 @@ const latestLog = computed(() => {
 }
 
 .log-empty {
-  padding: 8px;
+  padding: 10px;
   text-align: center;
-  color: #555;
-  font-size: 11px;
+  color: #5A6377;
+  font-family: 'Inter', sans-serif;
+  font-size: 12px;
 }
 
+/* ── Scrollbar ── */
 ::-webkit-scrollbar { width: 4px; }
 ::-webkit-scrollbar-track { background: transparent; }
-::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.1); border-radius: 2px; }
+::-webkit-scrollbar-thumb { background: rgba(108, 142, 239, 0.15); border-radius: 2px; }
+::-webkit-scrollbar-thumb:hover { background: rgba(108, 142, 239, 0.3); }
 </style>

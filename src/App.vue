@@ -11,15 +11,31 @@
     :ion-upload-history="uploadHistory"
     :ion-uploading="isUploading"
     :terrain-enabled="terrainEnabled"
+    :is-drawing-clip="isDrawingClip"
+    :current-clip-points="currentClipPoints"
+    :clip-regions="clipRegions"
+    :clip-target-tileset-id="clipTargetTilesetId"
+    :tilesets="tilesets"
+    :selected-layer-id="selectedLayerId"
+    :is-measuring="isMeasuring"
+    :measure-points="measurePoints"
     :enu-lon="enuLon"
     :enu-lat="enuLat"
     :enu-height="enuHeight"
     @toggle="panelVisible = !panelVisible"
+    @select-layer="onSelectLayer"
+    @start-clip-drawing="startClipDrawing"
+    @cancel-clip-drawing="cancelClipDrawing"
+    @finish-clip-drawing="finishClipDrawing"
+    @remove-clip-region="removeClipRegion"
+    @toggle-clip-inverse="toggleClipInverse"
+    @set-clip-target="setClipTarget"
+    @start-measure="startMeasure"
+    @clear-measurement="clearMeasurement"
     @toggle-layer="handleToggleLayer"
     @delete-layer="handleDeleteLayer"
     @zoom-to-layer="handleZoomToLayer"
     @show-layer-props="handleShowLayerProps"
-    @generate-sample="generateSample"
     @fly-to="flyTo"
     @toggle-orbit="toggleOrbit"
     @toggle-terrain="toggleTerrain"
@@ -31,6 +47,13 @@
   />
 
   <LogBar :logs="logs" />
+
+  <!-- ── 鼠标坐标显示 ── -->
+  <div class="cursor-coord">
+    <span class="coord-item">经度 {{ cursorLon }}</span>
+    <span class="coord-item">纬度 {{ cursorLat }}</span>
+    <span class="coord-item">高程 {{ cursorHeight }}</span>
+  </div>
 </template>
 
 <script setup>
@@ -88,6 +111,33 @@ const isUploading = ref(false)
 
 const terrainEnabled = ref(true)
 
+// ── 对象选择 ──
+const selectedLayerId = ref(null)
+
+// ── 多边形裁剪状态 ──
+const isDrawingClip = ref(false)
+const currentClipPoints = ref([])       // 世界坐标 Cartesian3[]
+const clipRegions = ref([])             // { id, name, points, polygonCollection, inverse, enabled }
+const clipTargetTilesetId = ref(null)   // 要裁剪的目标 tileset id，null 时不裁剪任何 tileset
+let clipDrawHandler = null
+let clipPreviewPrimitive = null
+
+// ── 空间量测 ──
+const isMeasuring = ref(false)
+const measurePoints = ref([])        // Cartesian3[]
+const measureEntities = ref([])      // 创建的 Entity 引用
+let measurePickHandler = null
+
+// ── 3D 场景拾取 ──
+let pickHandler = null
+let lastPickedFeature = null
+
+// ── 鼠标坐标 ──
+const cursorLon = ref('--')
+const cursorLat = ref('--')
+const cursorHeight = ref('--')
+let mouseMoveHandler = null
+
 const enuLon = ref(116.397)
 const enuLat = ref(39.908)
 const enuHeight = ref(50)
@@ -101,19 +151,40 @@ let demBoundingSphere = null
 const layers = computed(() => {
   const all = []
   if (pointCloudLoaded.value) {
-    all.push({ id: 'point-cloud', name: '点云', type: 'pointcloud', visible: pointCloudVisible.value, detail: `${pointCount.value} 点` })
+    all.push({ id: 'point-cloud', name: '点云', type: 'pointcloud', visible: pointCloudVisible.value, detail: `${pointCount.value} 点`, indent: false })
   }
   if (lasLoaded.value) {
-    all.push({ id: 'las', name: 'LAS', type: 'pointcloud', visible: lasVisible.value, detail: `${lasCount.value} 点` })
+    all.push({ id: 'las', name: 'LAS', type: 'pointcloud', visible: lasVisible.value, detail: `${lasCount.value} 点`, indent: false })
   }
   if (pcdLoaded.value) {
-    all.push({ id: 'pcd', name: 'PCD', type: 'pointcloud', visible: pcdVisible.value, detail: `${pcdCount.value} 点` })
+    all.push({ id: 'pcd', name: 'PCD', type: 'pointcloud', visible: pcdVisible.value, detail: `${pcdCount.value} 点`, indent: false })
   }
   if (demLoaded.value) {
-    all.push({ id: 'dem', name: 'DEM', type: 'dem', visible: demVisible.value, detail: demGrid.value })
+    all.push({ id: 'dem', name: 'DEM', type: 'dem', visible: demVisible.value, detail: demGrid.value, indent: false })
   }
   for (const ts of tilesets.value) {
-    all.push({ id: `tileset-${ts.assetId}`, name: ts.name, type: 'tileset', visible: ts.visible, detail: `Asset ${ts.assetId}` })
+    all.push({ id: `tileset-${ts.assetId}`, name: ts.name, type: 'tileset', visible: ts.visible, detail: `Asset ${ts.assetId}`, indent: false })
+  }
+  // 为每个裁剪区域添加子图层（两部分：挖孔/保留），始终显示在列表中
+  for (const cr of clipRegions.value) {
+    all.push({
+      id: `clip-${cr.id}-out`,
+      name: `├ ${cr.name} [挖孔]`,
+      type: 'clip-out',
+      visible: cr.enabled && !cr.inverse,
+      detail: '保留外部',
+      indent: true,
+      clipId: cr.id
+    })
+    all.push({
+      id: `clip-${cr.id}-in`,
+      name: `├ ${cr.name} [保留]`,
+      type: 'clip-in',
+      visible: cr.enabled && cr.inverse,
+      detail: '保留内部',
+      indent: true,
+      clipId: cr.id
+    })
   }
   return all
 })
@@ -124,6 +195,7 @@ function handleToggleLayer({ id, visible }) {
   else if (id === 'pcd') togglePcd(visible)
   else if (id === 'dem') toggleDem(visible)
   else if (id.startsWith('tileset-')) toggleTileset(id, visible)
+  else if (id.startsWith('clip-')) handleClipSubLayerToggle(id, visible)
 }
 
 function handleDeleteLayer({ id }) {
@@ -148,12 +220,45 @@ function handleDeleteLayer({ id }) {
     const idx = tilesets.value.findIndex(ts => ts.assetId === assetId)
     if (idx !== -1) {
       const ts = tilesets.value[idx]
+      // 如果删除的是裁剪目标，清除目标
+      if (clipTargetTilesetId.value === assetId) {
+        clipTargetTilesetId.value = null
+      }
+      ts.primitive.show = false
       viewer.scene.primitives.remove(ts.primitive)
       tilesets.value.splice(idx, 1)
       log(`已删除 3D Tiles: ${ts.name}`, 'info')
     }
+    // 没有 tileset 了 → 清理裁剪区域和裁剪目标
+    if (tilesets.value.length === 0 && clipRegions.value.length > 0) {
+      clipRegions.value = []
+      clipTargetTilesetId.value = null
+      log('已清理裁剪区域（无可裁剪的数据）', 'info')
+    }
+  } else if (id.startsWith('clip-')) {
+    const clipId = id.replace(/^clip-/, '').replace(/-(in|out)$/, '')
+    removeClipRegion(clipId)
   }
   if (!layers.value.length) dataBoundingSphere = null
+  // 所有非裁剪图层都没了 → 也清理 dataBoundingSphere
+  const dataOnly = layers.value.filter(l => !l.id.startsWith('clip-'))
+  if (dataOnly.length === 0) dataBoundingSphere = null
+}
+
+function onSelectLayer(layerId) {
+  selectedLayerId.value = layerId
+
+  // 清除 3D 拾取的高亮（从列表选中时）
+  if (lastPickedFeature) {
+    lastPickedFeature.color = Cesium.Color.WHITE
+    lastPickedFeature = null
+  }
+
+  // 选择 tileset 图层时自动设为裁剪目标
+  if (layerId && layerId.startsWith('tileset-')) {
+    const assetId = parseInt(layerId.replace('tileset-', ''))
+    clipTargetTilesetId.value = assetId
+  }
 }
 
 function handleZoomToLayer({ id }) {
@@ -185,8 +290,11 @@ function handleShowLayerProps({ id }) {
     const assetId = parseInt(id.replace('tileset-', ''))
     const ts = tilesets.value.find(t => t.assetId === assetId)
     if (!ts) return
-    info = `名称: ${ts.name} (Asset ${ts.assetId})\n资源: ${ts.name}`
-    if (ts.boundingSphere) info += `\n包围盒半径: ${ts.boundingSphere.radius.toFixed(2)} m`
+    info = `名称: ${ts.name} (Asset ${ts.assetId})`
+    if (ts.boundingSphere) {
+      info += `\n半径: ${ts.boundingSphere.radius.toFixed(2)} m`
+      info += appendCenterCoords(ts.boundingSphere.center)
+    }
     log(info, 'info')
     return
   }
@@ -196,8 +304,28 @@ function handleShowLayerProps({ id }) {
   if (id === 'dem') info += `\n网格: ${demGrid.value}`
   const sphereMap = { 'point-cloud': pcBoundingSphere, 'las': lasBoundingSphere, 'pcd': pcdBoundingSphere, 'dem': demBoundingSphere }
   const sphere = sphereMap[id]
-  if (sphere) info += `\n包围盒半径: ${sphere.radius.toFixed(2)} m`
+  if (sphere) {
+    info += `\n半径: ${sphere.radius.toFixed(2)} m`
+    info += appendCenterCoords(sphere.center)
+  }
   log(info, 'info')
+}
+
+function appendCenterCoords(cartesian) {
+  if (!cartesian) return ''
+  const carto = Cesium.Cartographic.fromCartesian(cartesian)
+  const lon = Cesium.Math.toDegrees(carto.longitude)
+  const lat = Cesium.Math.toDegrees(carto.latitude)
+  const h = carto.height || 0
+  let s = `\n中心(WGS84): ${lon.toFixed(6)}°, ${lat.toFixed(6)}°, ${h.toFixed(2)}m`
+
+  // 如果存在 ENU 矩阵，计算局部坐标
+  if (enuMatrix) {
+    const local = Cesium.Matrix4.inverseTransformation(enuMatrix, new Cesium.Matrix4())
+    const localPos = Cesium.Matrix4.multiplyByPoint(local, cartesian, new Cesium.Cartesian3())
+    s += `\n中心(ENU): ${localPos.x.toFixed(2)}, ${localPos.y.toFixed(2)}, ${localPos.z.toFixed(2)} m`
+  }
+  return s
 }
 
 function log(msg, type = 'info') {
@@ -290,10 +418,84 @@ onMounted(async () => {
   log('局部坐标 (x, y, z) = 东, 北, 高（米）', 'info')
 
   await listIonAssets()
+
+  // ── 初始化 3D 场景拾取 ──
+  pickHandler = new Cesium.ScreenSpaceEventHandler(viewer.scene.canvas)
+  pickHandler.setInputAction(function (movement) {
+    const pickedObject = viewer.scene.pick(movement.position)
+
+    // 恢复上一个 feature 的高亮
+    if (lastPickedFeature) {
+      lastPickedFeature.color = Cesium.Color.WHITE
+      lastPickedFeature = null
+    }
+
+    if (Cesium.defined(pickedObject) && (pickedObject instanceof Cesium.Cesium3DTileFeature || pickedObject instanceof Cesium.Cesium3DTilePointFeature)) {
+      // 高亮选中的 feature
+      pickedObject.color = Cesium.Color.YELLOW
+      lastPickedFeature = pickedObject
+
+      // 找到该 feature 所属的 tileset → 对应到我们的图层列表
+      const content = pickedObject.content
+      const tileset = content && content.tileset
+      if (tileset) {
+        const match = tilesets.value.find(ts => ts.primitive === tileset)
+        if (match) {
+          selectedLayerId.value = `tileset-${match.assetId}`
+          clipTargetTilesetId.value = match.assetId
+          log(`已选中: ${match.name}`, 'info')
+          return
+        }
+      }
+      // 有 feature 但没找到对应 tileset
+      selectedLayerId.value = null
+    } else {
+      // 点击空白处 → 清除选中
+      selectedLayerId.value = null
+    }
+  }, Cesium.ScreenSpaceEventType.LEFT_CLICK)
+
+  // ── 初始化鼠标坐标显示 ──
+  mouseMoveHandler = new Cesium.ScreenSpaceEventHandler(viewer.scene.canvas)
+  mouseMoveHandler.setInputAction(function (movement) {
+    const ellipsoidPoint = viewer.scene.camera.pickEllipsoid(movement.endPosition)
+    if (!ellipsoidPoint) {
+      cursorLon.value = '--'
+      cursorLat.value = '--'
+      cursorHeight.value = '--'
+      return
+    }
+
+    const carto = Cesium.Cartographic.fromCartesian(ellipsoidPoint)
+    const lon = Cesium.Math.toDegrees(carto.longitude)
+    const lat = Cesium.Math.toDegrees(carto.latitude)
+    const h = viewer.scene.globe.getHeight(carto)
+    const height = (h !== undefined && h !== null) ? h : 0
+
+    cursorLon.value = lon.toFixed(6) + '°'
+    cursorLat.value = lat.toFixed(6) + '°'
+    cursorHeight.value = height.toFixed(2) + 'm'
+  }, Cesium.ScreenSpaceEventType.MOUSE_MOVE)
 })
 
 onUnmounted(() => {
   stopOrbit()
+  if (clipDrawHandler) {
+    clipDrawHandler.destroy()
+    clipDrawHandler = null
+  }
+  if (measurePickHandler) {
+    measurePickHandler.destroy()
+    measurePickHandler = null
+  }
+  if (mouseMoveHandler) {
+    mouseMoveHandler.destroy()
+    mouseMoveHandler = null
+  }
+  if (pickHandler) {
+    pickHandler.destroy()
+    pickHandler = null
+  }
   if (viewer) {
     viewer.destroy()
   }
@@ -1166,10 +1368,6 @@ async function loadTileset(assetId, assetName) {
 
     tileset.maximumScreenSpaceError = 64
 
-    tileset.style = new Cesium.Cesium3DTileStyle({
-      color: "color('white')"
-    })
-
     const tsName = assetName || `Asset ${assetId}`
     tilesets.value.push({
       assetId,
@@ -1180,6 +1378,9 @@ async function loadTileset(assetId, assetName) {
     })
 
     log(`3D Tiles ${tsName} 加载成功`, 'success')
+
+    // 将激活的裁剪应用到新加载的 tileset
+    applyClipPolygonCollection()
 
     viewer.camera.flyToBoundingSphere(tileset.boundingSphere, {
       duration: 2.0,
@@ -1198,41 +1399,6 @@ async function loadTileset(assetId, assetName) {
   }
 }
 
-async function generateSample() {
-  const assetId = 16421
-  log(`正在加载示例数据: Cesium Ion Asset ${assetId} (Point Cloud by Columbia University)...`, 'info')
-
-  try {
-    const tileset = await Cesium.Cesium3DTileset.fromIonAssetId(assetId)
-    viewer.scene.primitives.add(tileset)
-    await tileset.readyPromise
-
-    const tsName = `Columbia Point Cloud (Asset ${assetId})`
-    tilesets.value.push({
-      assetId,
-      name: tsName,
-      primitive: tileset,
-      visible: true,
-      boundingSphere: tileset.boundingSphere
-    })
-
-    dataBoundingSphere = tileset.boundingSphere
-    log(`示例数据 ${tsName} 加载成功`, 'success')
-    log(`Tileset 半径: ${tileset.boundingSphere.radius.toFixed(2)}m`, 'info')
-
-    viewer.camera.flyToBoundingSphere(tileset.boundingSphere, {
-      duration: 2.0,
-      offset: new Cesium.HeadingPitchRange(
-        Cesium.Math.toRadians(0),
-        Cesium.Math.toRadians(-30),
-        tileset.boundingSphere.radius * 2
-      )
-    })
-  } catch (err) {
-    log(`示例数据加载失败: ${err.message}`, 'error')
-    console.error(err)
-  }
-}
 
 function flyTo(view) {
   if (!viewer) return
@@ -1325,19 +1491,433 @@ function stopOrbit() {
   }
   log('环绕漫游已停止', 'info')
 }
+
+// ── 多边形裁剪 ──
+
+function handleClipSubLayerToggle(id, visible) {
+  const isIn = id.endsWith('-in')
+  const clipId = id.replace(/^clip-/, '').replace(/-(in|out)$/, '')
+  const cr = clipRegions.value.find(r => r.id === clipId)
+  if (!cr) return
+
+  cr.enabled = visible
+  if (visible) {
+    cr.inverse = isIn
+  }
+  applyClipPolygonCollection()
+  log(visible
+    ? (cr.inverse ? `${cr.name}: 保留内部` : `${cr.name}: 挖孔（保留外部）`)
+    : `${cr.name}: 裁剪已禁用`, 'info')
+}
+
+function startClipDrawing() {
+  if (!viewer) return
+  if (isDrawingClip.value) return
+  isDrawingClip.value = true
+  currentClipPoints.value = []
+  log('裁剪绘制: 左键点击添加点，右键完成多边形（至少3个点）', 'info')
+
+  clipDrawHandler = new Cesium.ScreenSpaceEventHandler(viewer.scene.canvas)
+
+  clipDrawHandler.setInputAction(function (movement) {
+    const cartesian = viewer.scene.pickPosition(movement.position)
+    if (!Cesium.defined(cartesian)) {
+      // 若 pickPosition 失败，用 camera.pickEllipsoid 兜底
+      const ray = viewer.camera.getPickRay(movement.position)
+      const ellipsoidPoint = viewer.scene.globe.ellipsoid.cartographicToCartesian(
+        viewer.scene.camera.pickEllipsoid(movement.position) || Cesium.Cartographic.ZERO
+      )
+      if (Cesium.defined(ellipsoidPoint)) {
+        currentClipPoints.value.push(Cesium.Cartesian3.clone(ellipsoidPoint))
+      }
+      return
+    }
+    currentClipPoints.value.push(Cesium.Cartesian3.clone(cartesian))
+    updateClipPreview()
+    log(`已选择点 #${currentClipPoints.value.length}`, 'info')
+  }, Cesium.ScreenSpaceEventType.LEFT_CLICK)
+
+  clipDrawHandler.setInputAction(function () {
+    finishClipDrawing()
+  }, Cesium.ScreenSpaceEventType.RIGHT_CLICK)
+}
+
+function updateClipPreview() {
+  // 移除旧预览
+  if (clipPreviewPrimitive) {
+    viewer.scene.primitives.remove(clipPreviewPrimitive)
+    clipPreviewPrimitive = null
+  }
+  const pts = currentClipPoints.value
+  if (pts.length < 2) return
+
+  // 绘制多边形轮廓线
+  const polyPositions = [...pts, pts[0]] // 闭合
+  const polyGeometry = new Cesium.PolylineGeometry({
+    positions: polyPositions,
+    width: 3
+  })
+
+  clipPreviewPrimitive = viewer.scene.primitives.add(
+    new Cesium.Primitive({
+      geometryInstances: new Cesium.GeometryInstance({ geometry: polyGeometry }),
+      appearance: new Cesium.PolylineMaterialAppearance({
+        material: Cesium.Material.fromType('Color', {
+          color: Cesium.Color.ORANGERED
+        }),
+        translucent: false
+      }),
+      asynchronous: false
+    })
+  )
+}
+
+function finishClipDrawing() {
+  if (!clipDrawHandler) return
+  clipDrawHandler.destroy()
+  clipDrawHandler = null
+
+  const pts = currentClipPoints.value
+  if (pts.length < 3) {
+    log('裁剪多边形需要至少 3 个点', 'warn')
+    cancelClipDrawing()
+    return
+  }
+
+  isDrawingClip.value = false
+
+  // 将世界坐标转为经纬度数组
+  const lonLatArray = []
+  for (const p of pts) {
+    const carto = Cesium.Cartographic.fromCartesian(p)
+    lonLatArray.push(Cesium.Math.toDegrees(carto.longitude))
+    lonLatArray.push(Cesium.Math.toDegrees(carto.latitude))
+  }
+
+  // 创建 ClippingPolygon（API 需要 WGS84 经纬度坐标）
+  const polygonPositions = Cesium.Cartesian3.fromDegreesArray(lonLatArray)
+  const clippingPolygon = new Cesium.ClippingPolygon({
+    positions: polygonPositions
+  })
+
+  const polygonCollection = new Cesium.ClippingPolygonCollection({
+    polygons: [clippingPolygon],
+    inverse: false
+  })
+
+  const cr = {
+    id: `clip-${Date.now()}`,
+    name: `裁剪区域 ${clipRegions.value.length + 1}`,
+    points: pts.map(p => Cesium.Cartesian3.clone(p)),
+    lonLatArray: lonLatArray.slice(), // 保存原始经纬度对，用于重建
+    polygonCollection,
+    inverse: false,
+    enabled: true
+  }
+  clipRegions.value.push(cr)
+
+  // 清理预览
+  if (clipPreviewPrimitive) {
+    viewer.scene.primitives.remove(clipPreviewPrimitive)
+    clipPreviewPrimitive = null
+  }
+
+  // 如果没有指定裁剪目标且存在 tileset，自动选择第一个 tileset
+  if (!clipTargetTilesetId.value && tilesets.value.length > 0) {
+    clipTargetTilesetId.value = tilesets.value[0].assetId
+    log(`自动选择裁剪目标: ${tilesets.value[0].name}`, 'info')
+  }
+
+  // 应用到裁剪目标
+  applyClipPolygonCollection()
+  log(`裁剪区域「${cr.name}」已创建（${pts.length} 个点），左键挖孔，切换保留内部可看另一部分`, 'success')
+}
+
+function cancelClipDrawing() {
+  if (clipDrawHandler) {
+    clipDrawHandler.destroy()
+    clipDrawHandler = null
+  }
+  isDrawingClip.value = false
+  currentClipPoints.value = []
+  if (clipPreviewPrimitive) {
+    viewer.scene.primitives.remove(clipPreviewPrimitive)
+    clipPreviewPrimitive = null
+  }
+  log('裁剪绘制已取消', 'info')
+}
+
+function applyClipPolygonCollection() {
+  const activeClips = clipRegions.value.filter(cr => cr.enabled)
+
+  // 如果没有激活的裁剪区域或没有指定目标 tileset，清除所有 tileset 的裁剪
+  if (activeClips.length === 0 || !clipTargetTilesetId.value) {
+    for (const ts of tilesets.value) {
+      if (ts.primitive.clippingPolygons) {
+        ts.primitive.clippingPolygons.enabled = false
+      }
+    }
+    return
+  }
+
+  // 只裁剪指定的目标 tileset
+  const active = activeClips[activeClips.length - 1]
+  const positions = Cesium.Cartesian3.fromDegreesArray(active.lonLatArray)
+  const clippingPolygon = new Cesium.ClippingPolygon({
+    positions: positions
+  })
+  const freshCollection = new Cesium.ClippingPolygonCollection({
+    polygons: [clippingPolygon],
+    inverse: active.inverse,
+    enabled: true
+  })
+  active.polygonCollection = freshCollection
+
+  for (const ts of tilesets.value) {
+    if (ts.assetId === clipTargetTilesetId.value) {
+      ts.primitive.clippingPolygons = freshCollection
+    } else {
+      // 非目标 tileset 清除裁剪
+      if (ts.primitive.clippingPolygons) {
+        ts.primitive.clippingPolygons.enabled = false
+      }
+    }
+  }
+}
+
+function setClipTarget(assetId) {
+  clipTargetTilesetId.value = assetId
+  selectedLayerId.value = `tileset-${assetId}`
+  applyClipPolygonCollection()
+  const ts = tilesets.value.find(t => t.assetId === assetId)
+  log(`裁剪目标已设为: ${ts ? ts.name : 'Asset ' + assetId}`, 'info')
+}
+
+function removeClipRegion(clipId) {
+  const idx = clipRegions.value.findIndex(cr => cr.id === clipId)
+  if (idx === -1) return
+  clipRegions.value.splice(idx, 1)
+  applyClipPolygonCollection()
+  log(`已删除裁剪区域`, 'info')
+}
+
+function toggleClipInverse(clipId) {
+  const cr = clipRegions.value.find(r => r.id === clipId)
+  if (!cr) return
+  cr.inverse = !cr.inverse
+  applyClipPolygonCollection()
+  log(cr.inverse ? `${cr.name}: 切换为保留内部` : `${cr.name}: 切换为挖孔（保留外部）`, 'info')
+}
+
+// ── 空间量测 ──
+
+function startMeasure() {
+  if (!viewer || isMeasuring.value) return
+  isMeasuring.value = true
+  log('量测模式: 左键点击添加测量点，右键完成', 'info')
+
+  measurePickHandler = new Cesium.ScreenSpaceEventHandler(viewer.scene.canvas)
+
+  measurePickHandler.setInputAction(function (movement) {
+    const cartesian = viewer.scene.pickPosition(movement.position)
+    if (!Cesium.defined(cartesian)) {
+      const ellipsoidPoint = viewer.scene.camera.pickEllipsoid(movement.position)
+      if (!ellipsoidPoint) return
+      const carto = Cesium.Cartographic.fromCartesian(ellipsoidPoint)
+      const height = carto.height || 0
+      const pos = Cesium.Cartesian3.fromDegrees(
+        Cesium.Math.toDegrees(carto.longitude),
+        Cesium.Math.toDegrees(carto.latitude),
+        height
+      )
+      if (pos) {
+        addMeasurePoint(pos)
+      }
+      return
+    }
+    addMeasurePoint(cartesian)
+  }, Cesium.ScreenSpaceEventType.LEFT_CLICK)
+
+  measurePickHandler.setInputAction(function () {
+    stopMeasure()
+  }, Cesium.ScreenSpaceEventType.RIGHT_CLICK)
+}
+
+function addMeasurePoint(cartesian) {
+  const pts = measurePoints.value
+  pts.push(cartesian)
+
+  // 在点位处添加一个点标记 + 标签
+  const pointEntity = viewer.entities.add({
+    position: cartesian,
+    point: {
+      pixelSize: 10,
+      color: Cesium.Color.YELLOW,
+      outlineColor: Cesium.Color.WHITE,
+      outlineWidth: 2,
+      heightReference: Cesium.HeightReference.NONE
+    },
+    label: {
+      text: `P${pts.length}`,
+      font: '12px sans-serif',
+      fillColor: Cesium.Color.WHITE,
+      backgroundColor: new Cesium.Color(0, 0, 0, 0.6),
+      backgroundPadding: new Cesium.Cartesian2(4, 4),
+      pixelOffset: new Cesium.Cartesian2(0, -20),
+      heightReference: Cesium.HeightReference.NONE
+    }
+  })
+  measureEntities.value.push(pointEntity)
+
+  // 如果有 >= 2 个点，在最后一个点和前一个点之间画连线 + 距离标签
+  if (pts.length >= 2) {
+    const prev = pts[pts.length - 2]
+    const curr = pts[pts.length - 1]
+
+    const lineEntity = viewer.entities.add({
+      polyline: {
+        positions: [prev, curr],
+        width: 2,
+        material: Cesium.Color.YELLOW,
+        clampToGround: false
+      }
+    })
+    measureEntities.value.push(lineEntity)
+
+    // 计算距离
+    const dist = Cesium.Cartesian3.distance(prev, curr)
+    const distText = dist >= 1000
+      ? (dist / 1000).toFixed(2) + ' km'
+      : dist.toFixed(2) + ' m'
+
+    // 在连线中点添加距离标签
+    const mid = Cesium.Cartesian3.midpoint(prev, curr, new Cesium.Cartesian3())
+    const labelEntity = viewer.entities.add({
+      position: mid,
+      label: {
+        text: distText,
+        font: '13px sans-serif',
+        fillColor: Cesium.Color.YELLOW,
+        backgroundColor: new Cesium.Color(0, 0, 0, 0.7),
+        backgroundPadding: new Cesium.Cartesian2(6, 4),
+        pixelOffset: new Cesium.Cartesian2(0, 0),
+        heightReference: Cesium.HeightReference.NONE,
+        style: Cesium.LabelStyle.FILL_AND_OUTLINE,
+        outlineWidth: 2,
+        outlineColor: Cesium.Color.BLACK
+      }
+    })
+    measureEntities.value.push(labelEntity)
+
+    // 同时累计总长度
+    let total = 0
+    for (let i = 1; i < pts.length; i++) {
+      total += Cesium.Cartesian3.distance(pts[i - 1], pts[i])
+    }
+    const totalText = total >= 1000
+      ? `总长: ${(total / 1000).toFixed(2)} km`
+      : `总长: ${total.toFixed(2)} m`
+
+    // 更新最后一个点的 label 显示总长
+    pointEntity.label.text = `P${pts.length}\n${totalText}`
+  }
+
+  log(`测量点 #${pts.length}`, 'info')
+}
+
+function stopMeasure() {
+  if (measurePickHandler) {
+    measurePickHandler.destroy()
+    measurePickHandler = null
+  }
+  isMeasuring.value = false
+  log('量测完成', 'info')
+}
+
+function clearMeasurement() {
+  stopMeasure()
+  // 移除所有测量实体
+  for (const entity of measureEntities.value) {
+    viewer.entities.remove(entity)
+  }
+  measureEntities.value = []
+  measurePoints.value = []
+  log('已清除所有测量标记', 'info')
+}
 </script>
 
 <style>
-html, body {
-  margin: 0;
-  padding: 0;
-  width: 100%;
-  height: 100%;
-  overflow: hidden;
-}
-
+/* ── App Shell ── */
 #cesiumContainer {
   width: 100%;
   height: 100vh;
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 0;
+}
+
+/* ── Cesium widget overrides ── */
+.cesium-viewer-bottom {
+  display: none !important;
+}
+
+.cesium-widget-credits {
+  display: none !important;
+}
+
+.cesium-viewer .cesium-widget-credits {
+  display: none !important;
+}
+
+.cesium-viewer,
+.cesium-widget {
+  background: #0B0D14;
+}
+
+/* ── Scrollbar ── */
+::-webkit-scrollbar {
+  width: 4px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: rgba(108, 142, 239, 0.25);
+  border-radius: 2px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(108, 142, 239, 0.4);
+}
+
+/* ── 鼠标坐标显示 ── */
+.cursor-coord {
+  position: fixed;
+  bottom: 40px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 9999;
+  display: flex;
+  gap: 16px;
+  padding: 6px 18px;
+  background: rgba(0, 0, 0, 0.8);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  border: 1px solid rgba(232, 237, 245, 0.12);
+  border-radius: 8px;
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 12px;
+  color: #E8EDF5;
+  pointer-events: none;
+  white-space: nowrap;
+}
+.coord-item {
+  color: var(--accent-teal, #38D9A9);
+}
+.coord-item + .coord-item {
+  color: var(--accent-blue, #6C8EEF);
+}
+.coord-item + .coord-item + .coord-item {
+  color: var(--accent-coral, #F9735C);
 }
 </style>

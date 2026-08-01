@@ -19,3 +19,7 @@ pkgs/
 
 # Trae
 *.trae
+
+.agents/
+
+skills-lock.json
