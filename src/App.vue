@@ -1,52 +1,252 @@
 <template>
   <div id="cesiumContainer" ref="cesiumContainer"></div>
 
+  <!-- 顶部居中标题 -->
+  <div class="app-header">
+    <div class="header-icon">
+      <svg width="24" height="24" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+        <path d="M12 2L2 7L12 12L22 7L12 2Z" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/>
+        <path d="M2 17L12 22L22 17" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/>
+        <path d="M2 12L12 17L22 12" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/>
+      </svg>
+    </div>
+    <h1 class="header-title">地上下一体可视化系统</h1>
+  </div>
+
   <ControlPanel
     :layers="layers"
     :is-loading="isLoading"
-    :is-orbiting="isOrbiting"
-    :ion-assets="ionAssets"
-    :ion-assets-loading="ionAssetsLoading"
     :ion-upload-queue="uploadQueue"
-    :ion-upload-history="uploadHistory"
     :ion-uploading="isUploading"
     :terrain-enabled="terrainEnabled"
-    :is-drawing-clip="isDrawingClip"
-    :current-clip-points="currentClipPoints"
     :clip-regions="clipRegions"
     :clip-target-tileset-id="clipTargetTilesetId"
     :tilesets="tilesets"
     :selected-layer-id="selectedLayerId"
-    :is-measuring="isMeasuring"
-    :measure-points="measurePoints"
-    :enu-lon="enuLon"
-    :enu-lat="enuLat"
-    :enu-height="enuHeight"
     @toggle="panelVisible = !panelVisible"
     @select-layer="onSelectLayer"
-    @start-clip-drawing="startClipDrawing"
-    @cancel-clip-drawing="cancelClipDrawing"
-    @finish-clip-drawing="finishClipDrawing"
     @remove-clip-region="removeClipRegion"
     @toggle-clip-inverse="toggleClipInverse"
     @set-clip-target="setClipTarget"
-    @start-measure="startMeasure"
-    @clear-measurement="clearMeasurement"
     @toggle-layer="handleToggleLayer"
     @delete-layer="handleDeleteLayer"
     @zoom-to-layer="handleZoomToLayer"
     @show-layer-props="handleShowLayerProps"
-    @fly-to="flyTo"
-    @toggle-orbit="toggleOrbit"
     @toggle-terrain="toggleTerrain"
-    @load-tileset="loadTileset"
-    @list-assets="listIonAssets"
-    @upload-ion="uploadToIon"
-    @update:ion-assets="ionAssets = $event"
-    @update-enu-origin="updateEnuOrigin"
   />
 
+  <!-- ── 右上角：显示模式切换 ── -->
+  <button
+    class="mode-switch-btn"
+    :class="{ active: isDataMode, switching: modeTransitioning }"
+    @click="toggleDataMode"
+    title="切换显示模式：局部模式仅显示加载的数据"
+  >
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/>
+      <circle cx="12" cy="12" r="3"/>
+    </svg>
+    <span>{{ isDataMode ? '局部模式' : '全局模式' }}</span>
+  </button>
+
+  <!-- ── 模式切换过渡遮罩 ── -->
+  <div v-if="modeTransitioning" class="mode-transition"></div>
+
   <LogBar :logs="logs" />
+
+  <!-- ── 右侧工具栏 ── -->
+  <div class="side-toolbar">
+    <button class="toolbar-btn" title="数据加载" :class="{ active: assetPanelVisible }" @click="toggleAssetPanel" :disabled="anyToolActive">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <rect x="3" y="3" width="18" height="18" rx="2"/>
+        <line x1="3" y1="9" x2="21" y2="9"/>
+        <line x1="9" y1="21" x2="9" y2="9"/>
+        <circle cx="15" cy="15" r="1.5"/>
+      </svg>
+      <span class="toolbar-label">数据加载</span>
+    </button>
+    <button class="toolbar-btn" title="数据上传" @click="triggerFileUpload" :disabled="anyToolActive || isUploading">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+        <polyline points="17 8 12 3 7 8"/>
+        <line x1="12" y1="3" x2="12" y2="15"/>
+      </svg>
+      <span class="toolbar-label">{{ isUploading ? '上传中...' : '数据上传' }}</span>
+    </button>
+    <input
+      ref="fileInputRef"
+      type="file"
+      accept=".las,.laz,.pcd,.ply,.obj,.gltf,.glb,.tif,.tiff,.geotiff,.kml,.kmz,.geojson,.czml"
+      @change="onFileSelectAndUpload"
+      hidden
+      :disabled="isUploading"
+    />
+    <button class="toolbar-btn" title="图层管理" :disabled="anyToolActive">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <polygon points="12 2 2 7 12 12 22 7 12 2"/>
+        <polyline points="2 17 12 22 22 17"/>
+        <polyline points="2 12 12 17 22 12"/>
+      </svg>
+      <span class="toolbar-label">图层管理</span>
+    </button>
+    <button class="toolbar-btn" title="测量工具" :class="{ active: isMeasuring }" @click="toggleMeasure" :disabled="anyToolActive && !isMeasuring">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M6 2L2 6l10 10 4-4z"/>
+        <path d="M10 6l8 8"/>
+        <path d="M2 16l6-6"/>
+        <circle cx="14" cy="14" r="8"/>
+      </svg>
+      <span class="toolbar-label">{{ isMeasuring ? '测量中...' : '测量工具' }}</span>
+    </button>
+    <button class="toolbar-btn" title="裁剪分析" :class="{ active: isDrawingClip }" @click="toggleClipDrawing" :disabled="anyToolActive && !isDrawingClip">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <circle cx="6" cy="6" r="3"/>
+        <circle cx="6" cy="6" r="8"/>
+        <line x1="8.5" y1="8.5" x2="15" y2="15"/>
+      </svg>
+      <span class="toolbar-label">{{ isDrawingClip ? '裁剪中...' : '裁剪分析' }}</span>
+    </button>
+    <button class="toolbar-btn" title="体积计算" :class="{ active: isVolumeMeasuring }" @click="toggleVolumeMeasure" :disabled="anyToolActive && !isVolumeMeasuring">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/>
+        <polyline points="3.27 6.96 12 12.01 20.73 6.96"/>
+        <line x1="12" y1="22.08" x2="12" y2="12"/>
+      </svg>
+      <span class="toolbar-label">{{ isVolumeMeasuring ? '计算中...' : '体积计算' }}</span>
+    </button>
+    <button class="toolbar-btn" title="属性查询" :disabled="anyToolActive">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <circle cx="11" cy="11" r="8"/>
+        <line x1="21" y1="21" x2="16.65" y2="16.65"/>
+      </svg>
+      <span class="toolbar-label">属性查询</span>
+    </button>
+    <button class="toolbar-btn" title="空间分析" :disabled="anyToolActive">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M3 3h18v18H3z"/>
+        <path d="M3 9h18"/>
+        <path d="M9 3v18"/>
+      </svg>
+      <span class="toolbar-label">空间分析</span>
+    </button>
+    <span class="toolbar-divider"></span>
+    <button class="toolbar-btn" title="定位" :disabled="anyToolActive">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <circle cx="12" cy="12" r="10"/>
+        <circle cx="12" cy="12" r="3"/>
+        <line x1="12" y1="2" x2="12" y2="5"/>
+        <line x1="12" y1="19" x2="12" y2="22"/>
+        <line x1="2" y1="12" x2="5" y2="12"/>
+        <line x1="19" y1="12" x2="22" y2="12"/>
+      </svg>
+      <span class="toolbar-label">定位</span>
+    </button>
+    <button class="toolbar-btn" title="截图" :disabled="anyToolActive">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/>
+        <circle cx="12" cy="13" r="4"/>
+      </svg>
+      <span class="toolbar-label">截图</span>
+    </button>
+    <button class="toolbar-btn" title="设置" :class="{ active: settingsPanelVisible }" @click="settingsPanelVisible = !settingsPanelVisible" :disabled="anyToolActive">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <circle cx="12" cy="12" r="3"/>
+        <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/>
+      </svg>
+      <span class="toolbar-label">设置</span>
+    </button>
+  </div>
+
+  <!-- ── 数据加载弹出面板 ── -->
+  <div v-if="assetPanelVisible" class="asset-panel">
+    <div class="asset-panel-header">
+      <span class="asset-panel-title">数据加载</span>
+      <button class="asset-panel-close" @click="assetPanelVisible = false" title="关闭">✕</button>
+    </div>
+    <button
+      class="asset-refresh-btn"
+      :class="{ loading: ionAssetsLoading }"
+      :disabled="ionAssetsLoading"
+      @click="listIonAssets"
+    >
+      {{ ionAssetsLoading ? '获取中...' : '列出我的 Assets' }}
+    </button>
+    <div v-if="ionAssets.length > 0" class="asset-panel-list">
+      <div
+        v-for="asset in ionAssets"
+        :key="asset.id"
+        class="asset-panel-item"
+        @click="loadTileset(asset.id, asset.name); assetPanelVisible = false"
+      >
+        <div class="asset-panel-info">
+          <span class="asset-panel-name">{{ asset.name || `Asset ${asset.id}` }}</span>
+          <span class="asset-panel-id">#{{ asset.id }}</span>
+        </div>
+        <div class="asset-panel-meta">
+          <span class="asset-panel-type" :class="asset.type.toLowerCase()">{{ asset.type }}</span>
+          <span class="asset-panel-status" :class="asset.status?.toLowerCase()">{{ asset.status }}</span>
+        </div>
+      </div>
+    </div>
+    <div v-else-if="!ionAssetsLoading" class="asset-panel-empty">暂无可用数据，点击上方按钮获取 Assets 列表</div>
+    <div v-if="uploadHistory.length > 0" class="asset-panel-history">
+      <div class="asset-panel-history-title">上传历史</div>
+      <div
+        v-for="item in uploadHistory"
+        :key="item.id"
+        class="asset-panel-history-item"
+        @click="loadTileset(item.id, item.name); assetPanelVisible = false"
+      >
+        <span class="asset-panel-history-name">{{ item.name }}</span>
+        <span class="asset-panel-history-meta">#{{ item.id }} | {{ item.time }}</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- ── 设置弹出面板 ── -->
+  <div v-if="settingsPanelVisible" class="settings-panel">
+    <div class="settings-panel-header">
+      <span class="settings-panel-title">设置</span>
+      <button class="settings-panel-close" @click="settingsPanelVisible = false" title="关闭">✕</button>
+    </div>
+    <div class="settings-panel-section">
+      <div class="settings-panel-subtitle">ENU 原点设置</div>
+      <div class="settings-panel-enu">
+        <div class="settings-panel-enu-row">
+          <label class="settings-panel-enu-label">经度 (Lon)</label>
+          <input class="settings-panel-enu-input" v-model.number="enuInputLon" type="number" step="0.001" placeholder="116.397" />
+        </div>
+        <div class="settings-panel-enu-row">
+          <label class="settings-panel-enu-label">纬度 (Lat)</label>
+          <input class="settings-panel-enu-input" v-model.number="enuInputLat" type="number" step="0.001" placeholder="39.908" />
+        </div>
+        <div class="settings-panel-enu-row">
+          <label class="settings-panel-enu-label">高程 (H/m)</label>
+          <input class="settings-panel-enu-input" v-model.number="enuInputHeight" type="number" step="1" placeholder="50" />
+        </div>
+        <button class="settings-panel-apply-btn" @click="applyEnuOrigin">应用原点</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ── 体积计算面板 ── -->
+  <div v-if="isVolumeMeasuring || volumeResult" class="volume-panel">
+    <div class="volume-panel-header">
+      <span class="volume-panel-title">体积计算</span>
+      <button class="volume-panel-close" @click="clearVolumeMeasure" title="清除">✕</button>
+    </div>
+    <div class="volume-panel-row">
+      <label class="volume-panel-label">基准高度 (m)</label>
+      <input class="volume-panel-input" v-model.number="volumeBaseHeight" type="number" step="0.1" />
+    </div>
+    <template v-if="volumeResult">
+      <div class="volume-panel-stat">面积: <b>{{ formatArea(volumeResult.area) }}</b></div>
+      <div class="volume-panel-stat">体积: <b>{{ formatVolume(volumeResult.volume) }}</b></div>
+      <div class="volume-panel-stat">顶点均高: <b>{{ volumeResult.avgHeight.toFixed(2) }} m</b></div>
+      <div class="volume-panel-hint">体积 = 多边形表面与基准高度平面之间的土方量</div>
+    </template>
+    <div v-else class="volume-panel-hint">左键沿表面添加顶点（至少 3 个），右键完成</div>
+  </div>
 
   <!-- ── 鼠标坐标显示 ── -->
   <div class="cursor-coord">
@@ -57,7 +257,7 @@
 </template>
 
 <script setup>
-import { ref, computed, onMounted, onUnmounted } from 'vue'
+import { ref, computed, watch, onMounted, onUnmounted } from 'vue'
 import * as Cesium from 'cesium'
 import { fromArrayBuffer } from 'geotiff'
 import { LASLoader } from '@loaders.gl/las'
@@ -79,7 +279,26 @@ let pointCloudPrimitive = null
 let demPrimitive = null
 let lasPrimitive = null
 let pcdPrimitive = null
-let orbitTimer = null
+
+// 局部模式：按住鼠标中键（滚轮键）拖动，绕数据中心旋转
+let middleOrbitHandler = null
+// 注意：该 Cesium 版本的 ScreenSpaceEventHandler 不派发鼠标 DRAG 事件，
+// 只能自己用 MIDDLE_DOWN + MOUSE_MOVE + MIDDLE_UP 组合实现中键拖拽。
+const middleOrbitState = { active: false, lastX: 0, lastY: 0 }
+const middleOrbitScratch = {
+  offset: new Cesium.Cartesian3(),
+  up: new Cesium.Cartesian3(),
+  direction: new Cesium.Cartesian3(),
+  right: new Cesium.Cartesian3(),
+  newPosition: new Cesium.Cartesian3(),
+  yawAxis: new Cesium.Cartesian3(),
+  pitchAxis: new Cesium.Cartesian3(),
+  enu: new Cesium.Matrix4(),
+  yawQuaternion: new Cesium.Quaternion(),
+  pitchQuaternion: new Cesium.Quaternion(),
+  yawMatrix: new Cesium.Matrix3(),
+  pitchMatrix: new Cesium.Matrix3()
+}
 
 const panelVisible = ref(true)
 const pointCloudVisible = ref(true)
@@ -88,7 +307,6 @@ const pointCount = ref(0)
 const demGrid = ref('')
 const pointCloudLoaded = ref(false)
 const demLoaded = ref(false)
-const isOrbiting = ref(false)
 const isLoading = ref(false)
 
 const lasVisible = ref(true)
@@ -104,12 +322,38 @@ const tilesetLoading = ref(false)
 
 const ionAssets = ref([])
 const ionAssetsLoading = ref(false)
+const assetPanelVisible = ref(false)
+
+function toggleAssetPanel() {
+  assetPanelVisible.value = !assetPanelVisible.value
+  // 打开面板时自动拉取一次 Assets 列表
+  if (assetPanelVisible.value && ionAssets.value.length === 0) {
+    listIonAssets()
+  }
+}
 
 const uploadQueue = ref([])
 const uploadHistory = ref([])
 const isUploading = ref(false)
+const fileInputRef = ref(null)
+
+function triggerFileUpload() {
+  if (isUploading.value) return
+  fileInputRef.value?.click()
+}
+
+function onFileSelectAndUpload(e) {
+  const file = e.target.files[0]
+  if (!file) return
+  e.target.value = ''
+  uploadToIon(file)
+}
 
 const terrainEnabled = ref(true)
+
+// ── 显示模式（局部模式：仅显示加载的数据） ──
+const isDataMode = ref(false)
+const modeTransitioning = ref(false)
 
 // ── 对象选择 ──
 const selectedLayerId = ref(null)
@@ -128,6 +372,21 @@ const measurePoints = ref([])        // Cartesian3[]
 const measureEntities = ref([])      // 创建的 Entity 引用
 let measurePickHandler = null
 
+// ── 体积计算 ──
+const isVolumeMeasuring = ref(false)
+const volumePoints = ref([])           // Cartesian3[]
+const volumeEntities = ref([])         // 创建的 Entity 引用
+const volumeBaseHeight = ref(0)        // 基准高度（椭球高，m）
+const volumeResult = ref(null)         // { area, volume, avgHeight }
+let volumePickHandler = null
+let volumeOutlineEntity = null
+let volumeLabelEntity = null
+
+// 任一绘制/测量工具激活时，其它工具栏按钮禁用
+const anyToolActive = computed(
+  () => isMeasuring.value || isDrawingClip.value || isVolumeMeasuring.value
+)
+
 // ── 3D 场景拾取 ──
 let pickHandler = null
 let lastPickedFeature = null
@@ -141,6 +400,23 @@ let mouseMoveHandler = null
 const enuLon = ref(116.397)
 const enuLat = ref(39.908)
 const enuHeight = ref(50)
+
+// ── 设置面板（ENU 原点） ──
+const settingsPanelVisible = ref(false)
+const enuInputLon = ref(enuLon.value)
+const enuInputLat = ref(enuLat.value)
+const enuInputHeight = ref(enuHeight.value)
+watch(() => enuLon.value, (v) => { enuInputLon.value = v })
+watch(() => enuLat.value, (v) => { enuInputLat.value = v })
+watch(() => enuHeight.value, (v) => { enuInputHeight.value = v })
+
+function applyEnuOrigin() {
+  const lon = parseFloat(enuInputLon.value)
+  const lat = parseFloat(enuInputLat.value)
+  const height = parseFloat(enuInputHeight.value)
+  if (isNaN(lon) || isNaN(lat) || isNaN(height)) return
+  updateEnuOrigin(lon, lat, height)
+}
 
 let dataBoundingSphere = null
 let pcBoundingSphere = null
@@ -228,6 +504,8 @@ function handleDeleteLayer({ id }) {
       viewer.scene.primitives.remove(ts.primitive)
       tilesets.value.splice(idx, 1)
       log(`已删除 3D Tiles: ${ts.name}`, 'info')
+      // 目标 tileset 可能已变化，立即重新应用裁剪（清除旧目标的裁剪状态）
+      applyClipPolygonCollection()
     }
     // 没有 tileset 了 → 清理裁剪区域和裁剪目标
     if (tilesets.value.length === 0 && clipRegions.value.length > 0) {
@@ -258,20 +536,28 @@ function onSelectLayer(layerId) {
   if (layerId && layerId.startsWith('tileset-')) {
     const assetId = parseInt(layerId.replace('tileset-', ''))
     clipTargetTilesetId.value = assetId
+    // 立即把裁剪迁移到新目标
+    applyClipPolygonCollection()
   }
 }
 
-function handleZoomToLayer({ id }) {
-  let sphere = null
-  if (id === 'point-cloud') sphere = pcBoundingSphere
-  else if (id === 'las') sphere = lasBoundingSphere
-  else if (id === 'pcd') sphere = pcdBoundingSphere
-  else if (id === 'dem') sphere = demBoundingSphere
-  else if (id.startsWith('tileset-')) {
-    const assetId = parseInt(id.replace('tileset-', ''))
+/** 根据图层 id 取包围球（点云 / LAS / PCD / DEM / 3D Tiles） */
+function getLayerSphere(layerId) {
+  if (!layerId) return null
+  if (layerId === 'point-cloud') return pcBoundingSphere
+  if (layerId === 'las') return lasBoundingSphere
+  if (layerId === 'pcd') return pcdBoundingSphere
+  if (layerId === 'dem') return demBoundingSphere
+  if (layerId.startsWith('tileset-')) {
+    const assetId = parseInt(layerId.replace('tileset-', ''))
     const ts = tilesets.value.find(t => t.assetId === assetId)
-    sphere = ts?.boundingSphere
+    return ts?.boundingSphere || null
   }
+  return null
+}
+
+function handleZoomToLayer({ id }) {
+  const sphere = getLayerSphere(id)
   if (sphere) {
     viewer.camera.flyToBoundingSphere(sphere, {
       duration: 1.5,
@@ -395,10 +681,19 @@ onMounted(async () => {
   viewer.scene.backgroundColor = Cesium.Color.fromCssColorString("#1e1e1e")
   viewer.scene.globe.depthTestAgainstTerrain = false
 
+  // 太阳/月亮位置由场景时钟决定。时钟默认冻结在页面打开时刻，夜间打开会看不到太阳。
+  // 固定到今天本地 16:00，保证全局模式随时能看到太阳。
+  const dayTime = new Date()
+  dayTime.setHours(16, 0, 0, 0)
+  viewer.clock.currentTime = Cesium.JulianDate.fromDate(dayTime)
+
   viewer.scene.camera.frustum.near = 0.01
   viewer.scene.camera.frustum.far = 10000000
   viewer.scene.screenSpaceCameraController.minimumZoomDistance = 0.01
   viewer.scene.screenSpaceCameraController.maximumZoomDistance = 10000000
+
+  // 每帧按当前数据的半径自适应滚轮缩放速度
+  viewer.scene.postRender.addEventListener(updateWheelZoomEachFrame)
 
   enuOrigin = Cesium.Cartesian3.fromDegrees(enuLon.value, enuLat.value, enuHeight.value)
   enuMatrix = Cesium.Transforms.eastNorthUpToFixedFrame(enuOrigin)
@@ -443,6 +738,8 @@ onMounted(async () => {
         if (match) {
           selectedLayerId.value = `tileset-${match.assetId}`
           clipTargetTilesetId.value = match.assetId
+          // 拾取到新目标时立即迁移裁剪
+          applyClipPolygonCollection()
           log(`已选中: ${match.name}`, 'info')
           return
         }
@@ -479,7 +776,10 @@ onMounted(async () => {
 })
 
 onUnmounted(() => {
-  stopOrbit()
+  disposeMiddleOrbit()
+  if (viewer?.scene?.postRender) {
+    viewer.scene.postRender.removeEventListener(updateWheelZoomEachFrame)
+  }
   if (clipDrawHandler) {
     clipDrawHandler.destroy()
     clipDrawHandler = null
@@ -487,6 +787,10 @@ onUnmounted(() => {
   if (measurePickHandler) {
     measurePickHandler.destroy()
     measurePickHandler = null
+  }
+  if (volumePickHandler) {
+    volumePickHandler.destroy()
+    volumePickHandler = null
   }
   if (mouseMoveHandler) {
     mouseMoveHandler.destroy()
@@ -651,7 +955,7 @@ async function loadPointCloud(file) {
   dataBoundingSphere = Cesium.BoundingSphere.fromPoints(worldPositions)
   pcBoundingSphere = dataBoundingSphere
   log(`点云范围: X[${detectRange(localPositions, 0)}] Y[${detectRange(localPositions, 1)}] Z[${detectRange(localPositions, 2)}`, 'info')
-  flyTo('data')
+  flyToData()
 }
 
 function detectRange(posArray, axis) {
@@ -803,7 +1107,7 @@ async function loadDem(file) {
   dataBoundingSphere = Cesium.BoundingSphere.fromPoints(worldPositions)
   demBoundingSphere = dataBoundingSphere
   log('DEM 地形网格已生成', 'success')
-  flyTo('data')
+  flyToData()
 }
 
 function getElevationColor(t) {
@@ -882,7 +1186,7 @@ async function loadLas(file) {
   lasLoaded.value = true
   dataBoundingSphere = Cesium.BoundingSphere.fromPoints(worldPositions)
   lasBoundingSphere = dataBoundingSphere
-  flyTo('data')
+  flyToData()
 }
 
 async function loadPcd(file) {
@@ -987,7 +1291,7 @@ async function loadPcd(file) {
   pcdLoaded.value = true
   dataBoundingSphere = Cesium.BoundingSphere.fromPoints(worldPositions)
   pcdBoundingSphere = dataBoundingSphere
-  flyTo('data')
+  flyToData()
 }
 
 function findPcdHeaderEnd(bytes) {
@@ -1400,48 +1704,65 @@ async function loadTileset(assetId, assetName) {
 }
 
 
-function flyTo(view) {
-  if (!viewer) return
+/** 飞行聚焦到数据范围（数据加载完成后自动调用） */
+function flyToData() {
+  if (!viewer || !dataBoundingSphere) return
+  viewer.camera.flyToBoundingSphere(dataBoundingSphere, {
+    duration: 1.5,
+    offset: new Cesium.HeadingPitchRange(
+      Cesium.Math.toRadians(0),
+      Cesium.Math.toRadians(-60),
+      dataBoundingSphere.radius * 3
+    )
+  })
+  log('已聚焦到数据范围', 'info')
+}
 
-  if (view === 'data' && dataBoundingSphere) {
-    viewer.camera.flyToBoundingSphere(dataBoundingSphere, {
-      duration: 1.5,
-      offset: new Cesium.HeadingPitchRange(
-        Cesium.Math.toRadians(0),
-        Cesium.Math.toRadians(-60),
-        dataBoundingSphere.radius * 3
-      )
-    })
-    log('已聚焦到数据范围', 'info')
+/** 收集场景中所有可见数据的包围球 */
+function collectDataSpheres() {
+  const spheres = []
+  if (pcBoundingSphere) spheres.push(pcBoundingSphere)
+  if (lasBoundingSphere) spheres.push(lasBoundingSphere)
+  if (pcdBoundingSphere) spheres.push(pcdBoundingSphere)
+  if (demBoundingSphere) spheres.push(demBoundingSphere)
+  tilesets.value.forEach(t => {
+    if (t.visible && t.boundingSphere) spheres.push(t.boundingSphere)
+  })
+  return spheres
+}
+
+/**
+ * 每帧按"当前数据"的半径自适应滚轮缩放速度。
+ * 优先使用当前选中图层的包围球；未选中时取相机最近的数据。
+ * 令 zoomFactor ≈ 半径 / 相机到数据中心距离，
+ * 使一格滚轮移动量 ≈ 数据半径的 10%，不同大小的数据缩放手感一致。
+ */
+function updateWheelZoomEachFrame() {
+  if (!viewer) return
+  const camera = viewer.camera
+  const controller = viewer.scene.screenSpaceCameraController
+
+  const selected = getLayerSphere(selectedLayerId.value)
+  const spheres = selected ? [selected] : collectDataSpheres()
+  if (!spheres.length) {
+    controller.zoomFactor = 5.0 // 无数据时恢复 Cesium 默认缩放速度
     return
   }
 
-  const center = dataBoundingSphere ? dataBoundingSphere.center : enuOrigin
-  const radius = dataBoundingSphere ? Math.max(dataBoundingSphere.radius * 3, 500) : 1000
-
-  const views = {
-    top: {
-      destination: new Cesium.Cartesian3(center.x, center.y, center.z + radius),
-      orientation: { heading: 0, pitch: 0, roll: 0 }
-    },
-    perspective: {
-      destination: new Cesium.Cartesian3(center.x + radius * 0.7, center.y + radius * 0.7, center.z + radius * 0.4),
-      orientation: { heading: Cesium.Math.toRadians(45), pitch: Cesium.Math.toRadians(-25), roll: 0 }
+  let best = null
+  let bestDist = Infinity
+  for (const s of spheres) {
+    const d = Cesium.Cartesian3.distance(camera.position, s.center)
+    if (d < bestDist) {
+      bestDist = d
+      best = s
     }
   }
-
-  const v = views[view]
-  if (v) {
-    viewer.camera.flyTo(v)
-    log(`已切换到${view === 'top' ? '俯视' : '透视'}图`, 'info')
-  }
-}
-
-function toggleOrbit() {
-  if (isOrbiting.value) {
-    stopOrbit()
-  } else {
-    startOrbit()
+  if (best) {
+    controller.zoomFactor = Math.min(
+      Math.max(best.radius / Math.max(bestDist, best.radius), 0.2),
+      2.0
+    )
   }
 }
 
@@ -1456,40 +1777,195 @@ function toggleTerrain() {
   }
 }
 
-function startOrbit() {
-  if (!viewer || !dataBoundingSphere) return
-
-  isOrbiting.value = true
-  const center = dataBoundingSphere.center
-  const radius = Math.max(dataBoundingSphere.radius * 3, 1000)
-
-  viewer.camera.lookAt(center, new Cesium.Cartesian3(0, 0, radius))
-
-  let angle = 0
-  const speed = 0.002
-
-  orbitTimer = setInterval(() => {
-    if (!viewer || !dataBoundingSphere) {
-      stopOrbit()
-      return
-    }
-    angle += speed
-    const x = radius * Math.sin(angle)
-    const y = radius * Math.cos(angle)
-    const z = radius * 0.3 * Math.sin(angle * 0.5)
-    viewer.camera.lookAt(dataBoundingSphere.center, new Cesium.Cartesian3(x, y, z))
-    viewer.camera.lookAtTransform(Cesium.Matrix4.IDENTITY)
-  }, 16)
-  log('环绕漫游已启动', 'info')
+function toggleDataMode() {
+  if (!viewer || modeTransitioning.value) return
+  // 播放切换动画：半程时真正切换场景，动画结束后恢复可点击
+  modeTransitioning.value = true
+  setTimeout(() => {
+    isDataMode.value = !isDataMode.value
+    applyDataMode(isDataMode.value)
+  }, 250)
+  setTimeout(() => {
+    modeTransitioning.value = false
+  }, 800)
 }
 
-function stopOrbit() {
-  isOrbiting.value = false
-  if (orbitTimer) {
-    clearInterval(orbitTimer)
-    orbitTimer = null
+function applyDataMode(mode) {
+  const scene = viewer.scene
+  // 隐藏/恢复场景环境元素
+  scene.skyBox.show = !mode
+  scene.sun.show = !mode
+  scene.moon.show = !mode
+  scene.skyAtmosphere.show = !mode
+  scene.globe.show = !mode
+  // DEM 是加载的数据之一，数据模式下隐藏，退出后按原开关恢复
+  if (demPrimitive) demPrimitive.show = mode ? false : demVisible.value
+  // 局部模式用自由环视相机，不受椭球体视角限制
+  applyFreeCamera(mode)
+  log(mode ? '已切换为局部模式：仅显示加载的数据' : '已切换为全局模式', 'info')
+}
+
+/**
+ * 相机交互：
+ * - 局部模式：左键=自由环视（FPS 式，可任意角度翻转，无椭球约束）；Shift+左键=平移；
+ *             中键（滚轮键）按住拖动=绕数据中心旋转；右键/滚轮=缩放
+ * - 全局模式：恢复 Cesium 默认交互
+ */
+function applyFreeCamera(free) {
+  const c = viewer.scene.screenSpaceCameraController
+  const LEFT = Cesium.CameraEventType.LEFT_DRAG
+  const MID = Cesium.CameraEventType.MIDDLE_DRAG
+  const RIGHT = Cesium.CameraEventType.RIGHT_DRAG
+  const WHEEL = Cesium.CameraEventType.WHEEL
+  const PINCH = Cesium.CameraEventType.PINCH
+  const CTRL = Cesium.KeyboardEventModifier.CTRL
+  const SHIFT = Cesium.KeyboardEventModifier.SHIFT
+
+  if (free) {
+    c.maximumTiltAngle = undefined
+    viewer.camera.constrainedAxis = undefined
+    c.rotateEventTypes = []
+    c.lookEventTypes = [LEFT]
+    c.tiltEventTypes = []
+    c.translateEventTypes = [{ eventType: LEFT, modifier: SHIFT }] // Shift+左键=平移
+    c.zoomEventTypes = [RIGHT, WHEEL, PINCH]
+    setupMiddleOrbit()
+  } else {
+    c.maximumTiltAngle = undefined
+    viewer.camera.constrainedAxis = Cesium.Cartesian3.UNIT_Z
+    c.rotateEventTypes = LEFT
+    c.lookEventTypes = { eventType: LEFT, modifier: SHIFT }
+    c.tiltEventTypes = [
+      MID,
+      PINCH,
+      { eventType: LEFT, modifier: CTRL },
+      { eventType: RIGHT, modifier: CTRL }
+    ]
+    c.translateEventTypes = LEFT
+    c.zoomEventTypes = [RIGHT, WHEEL, PINCH]
+    disposeMiddleOrbit()
   }
-  log('环绕漫游已停止', 'info')
+}
+
+/** 局部模式：按住鼠标中键（滚轮键）拖动，绕数据中心旋转 */
+function setupMiddleOrbit() {
+  if (middleOrbitHandler || !viewer) return
+  middleOrbitHandler = new Cesium.ScreenSpaceEventHandler(viewer.scene.canvas)
+  // 按下中键：开始
+  middleOrbitHandler.setInputAction(function (e) {
+    middleOrbitState.active = true
+    middleOrbitState.lastX = e.position.x
+    middleOrbitState.lastY = e.position.y
+  }, Cesium.ScreenSpaceEventType.MIDDLE_DOWN)
+  // 按住中键移动：增量旋转（左右=航向，上下=俯仰）
+  middleOrbitHandler.setInputAction(function (e) {
+    if (!viewer || !middleOrbitState.active) return
+    const dx = e.endPosition.x - middleOrbitState.lastX
+    const dy = e.endPosition.y - middleOrbitState.lastY
+    middleOrbitState.lastX = e.endPosition.x
+    middleOrbitState.lastY = e.endPosition.y
+    if (dx === 0 && dy === 0) return
+    orbitCameraAroundDataCenter(dx * 0.008, dy * 0.008)
+  }, Cesium.ScreenSpaceEventType.MOUSE_MOVE)
+  // 松开中键：结束
+  middleOrbitHandler.setInputAction(function () {
+    middleOrbitState.active = false
+  }, Cesium.ScreenSpaceEventType.MIDDLE_UP)
+}
+
+function disposeMiddleOrbit() {
+  if (middleOrbitHandler) {
+    middleOrbitHandler.destroy()
+    middleOrbitHandler = null
+  }
+}
+
+/**
+ * Rotate a vector in place around a normalized world-space axis.
+ * @param {Cesium.Cartesian3} vector
+ * @param {Cesium.Cartesian3} axis
+ * @param {number} angle
+ * @param {Cesium.Quaternion} quaternion
+ * @param {Cesium.Matrix3} matrix
+ */
+function rotateVectorAroundAxis(vector, axis, angle, quaternion, matrix) {
+  Cesium.Quaternion.fromAxisAngle(axis, angle, quaternion)
+  Cesium.Matrix3.fromQuaternion(quaternion, matrix)
+  Cesium.Matrix3.multiplyByVector(matrix, vector, vector)
+}
+
+/**
+ * Rebuild an orthonormal camera frame from the orbit offset and a preferred up vector.
+ * @param {Cesium.Cartesian3} offset
+ * @param {Cesium.Cartesian3} up
+ * @param {Cesium.Cartesian3} direction
+ * @param {Cesium.Cartesian3} right
+ */
+function updateOrbitCameraFrame(offset, up, direction, right) {
+  Cesium.Cartesian3.negate(offset, direction)
+  Cesium.Cartesian3.normalize(direction, direction)
+
+  Cesium.Cartesian3.cross(direction, up, right)
+  if (Cesium.Cartesian3.magnitudeSquared(right) < 1e-12) {
+    Cesium.Cartesian3.cross(direction, Cesium.Cartesian3.UNIT_Z, right)
+    if (Cesium.Cartesian3.magnitudeSquared(right) < 1e-12) {
+      Cesium.Cartesian3.cross(direction, Cesium.Cartesian3.UNIT_X, right)
+    }
+  }
+  Cesium.Cartesian3.normalize(right, right)
+
+  Cesium.Cartesian3.cross(right, direction, up)
+  Cesium.Cartesian3.normalize(up, up)
+}
+
+/**
+ * Orbit the camera around the data center without HPR pitch clamps.
+ * @param {number} headingDelta heading delta in radians
+ * @param {number} pitchDelta pitch delta in radians
+ */
+function orbitCameraAroundDataCenter(headingDelta, pitchDelta) {
+  const camera = viewer.camera
+  const center = (dataBoundingSphere && dataBoundingSphere.center) || enuOrigin
+  if (!center) return
+  const scratch = middleOrbitScratch
+  const offset = Cesium.Cartesian3.subtract(
+    camera.positionWC,
+    center,
+    scratch.offset
+  )
+  const dist = Cesium.Cartesian3.magnitude(offset)
+  if (dist < 1e-6) return
+
+  Cesium.Cartesian3.clone(camera.upWC, scratch.up)
+  updateOrbitCameraFrame(offset, scratch.up, scratch.direction, scratch.right)
+
+  Cesium.Transforms.eastNorthUpToFixedFrame(
+    center,
+    undefined,
+    scratch.enu
+  )
+  Cesium.Matrix4.multiplyByPointAsVector(
+    scratch.enu,
+    Cesium.Cartesian3.UNIT_Z,
+    scratch.yawAxis
+  )
+  Cesium.Cartesian3.normalize(scratch.yawAxis, scratch.yawAxis)
+
+  rotateVectorAroundAxis(offset, scratch.yawAxis, -headingDelta, scratch.yawQuaternion, scratch.yawMatrix)
+  rotateVectorAroundAxis(scratch.up, scratch.yawAxis, -headingDelta, scratch.yawQuaternion, scratch.yawMatrix)
+  updateOrbitCameraFrame(offset, scratch.up, scratch.direction, scratch.right)
+
+  Cesium.Cartesian3.clone(scratch.right, scratch.pitchAxis)
+  rotateVectorAroundAxis(offset, scratch.pitchAxis, -pitchDelta, scratch.pitchQuaternion, scratch.pitchMatrix)
+  rotateVectorAroundAxis(scratch.up, scratch.pitchAxis, -pitchDelta, scratch.pitchQuaternion, scratch.pitchMatrix)
+  updateOrbitCameraFrame(offset, scratch.up, scratch.direction, scratch.right)
+
+  Cesium.Cartesian3.add(center, offset, scratch.newPosition)
+  camera.lookAtTransform(Cesium.Matrix4.IDENTITY)
+  Cesium.Cartesian3.clone(scratch.newPosition, camera.position)
+  Cesium.Cartesian3.clone(scratch.direction, camera.direction)
+  Cesium.Cartesian3.clone(scratch.up, camera.up)
+  Cesium.Cartesian3.clone(scratch.right, camera.right)
 }
 
 // ── 多边形裁剪 ──
@@ -1510,9 +1986,28 @@ function handleClipSubLayerToggle(id, visible) {
     : `${cr.name}: 裁剪已禁用`, 'info')
 }
 
+/**
+ * 工具互斥：激活任一工具前，先停用其它绘制/测量工具，
+ * 保证同一时间只有一个工具处于激活状态。
+ */
+function deactivateOtherTools(activeTool) {
+  if (activeTool !== 'clip' && isDrawingClip.value) cancelClipDrawing()
+  if (activeTool !== 'measure' && isMeasuring.value) stopMeasure()
+  if (activeTool !== 'volume' && isVolumeMeasuring.value) clearVolumeMeasure()
+}
+
+function toggleClipDrawing() {
+  if (isDrawingClip.value) {
+    cancelClipDrawing()
+  } else {
+    startClipDrawing()
+  }
+}
+
 function startClipDrawing() {
   if (!viewer) return
   if (isDrawingClip.value) return
+  deactivateOtherTools('clip')
   isDrawingClip.value = true
   currentClipPoints.value = []
   log('裁剪绘制: 左键点击添加点，右键完成多边形（至少3个点）', 'info')
@@ -1520,17 +2015,12 @@ function startClipDrawing() {
   clipDrawHandler = new Cesium.ScreenSpaceEventHandler(viewer.scene.canvas)
 
   clipDrawHandler.setInputAction(function (movement) {
-    const cartesian = viewer.scene.pickPosition(movement.position)
+    let cartesian = viewer.scene.pickPosition(movement.position)
     if (!Cesium.defined(cartesian)) {
-      // 若 pickPosition 失败，用 camera.pickEllipsoid 兜底
-      const ray = viewer.camera.getPickRay(movement.position)
-      const ellipsoidPoint = viewer.scene.globe.ellipsoid.cartographicToCartesian(
-        viewer.scene.camera.pickEllipsoid(movement.position) || Cesium.Cartographic.ZERO
-      )
-      if (Cesium.defined(ellipsoidPoint)) {
-        currentClipPoints.value.push(Cesium.Cartesian3.clone(ellipsoidPoint))
-      }
-      return
+      // 若 pickPosition 失败，用 pickEllipsoid 兜底（裁剪只需经纬度，高度无关紧要）
+      const carto = viewer.scene.camera.pickEllipsoid(movement.position, viewer.scene.globe.ellipsoid)
+      if (!Cesium.defined(carto)) return
+      cartesian = viewer.scene.globe.ellipsoid.cartographicToCartesian(carto)
     }
     currentClipPoints.value.push(Cesium.Cartesian3.clone(cartesian))
     updateClipPreview()
@@ -1660,18 +2150,23 @@ function applyClipPolygonCollection() {
     return
   }
 
-  // 只裁剪指定的目标 tileset
-  const active = activeClips[activeClips.length - 1]
-  const positions = Cesium.Cartesian3.fromDegreesArray(active.lonLatArray)
-  const clippingPolygon = new Cesium.ClippingPolygon({
-    positions: positions
-  })
+  // Cesium 的 inverse 是集合级属性（一个 tileset 只能挂一个 ClippingPolygonCollection），
+  // 所以所有生效区域共享同一个模式；以最后一个区域的设置为准，模式混合时给出提示
+  const last = activeClips[activeClips.length - 1]
+  if (activeClips.some(cr => cr.inverse !== last.inverse)) {
+    log('多个裁剪区域的模式不一致（挖孔/保留内部），已按最后操作的区域统一应用到全部区域', 'warn')
+  }
+
+  // 将全部激活的裁剪多边形合并进同一个集合，多个区域同时生效
+  const polygons = activeClips.map(cr => new Cesium.ClippingPolygon({
+    positions: Cesium.Cartesian3.fromDegreesArray(cr.lonLatArray)
+  }))
   const freshCollection = new Cesium.ClippingPolygonCollection({
-    polygons: [clippingPolygon],
-    inverse: active.inverse,
+    polygons,
+    inverse: last.inverse,
     enabled: true
   })
-  active.polygonCollection = freshCollection
+  last.polygonCollection = freshCollection
 
   for (const ts of tilesets.value) {
     if (ts.assetId === clipTargetTilesetId.value) {
@@ -1711,8 +2206,17 @@ function toggleClipInverse(clipId) {
 
 // ── 空间量测 ──
 
+function toggleMeasure() {
+  if (isMeasuring.value) {
+    clearMeasurement()
+  } else {
+    startMeasure()
+  }
+}
+
 function startMeasure() {
   if (!viewer || isMeasuring.value) return
+  deactivateOtherTools('measure')
   isMeasuring.value = true
   log('量测模式: 左键点击添加测量点，右键完成', 'info')
 
@@ -1739,7 +2243,8 @@ function startMeasure() {
   }, Cesium.ScreenSpaceEventType.LEFT_CLICK)
 
   measurePickHandler.setInputAction(function () {
-    stopMeasure()
+    // 右键：退出测量工具并清除选中的点与测量值
+    clearMeasurement()
   }, Cesium.ScreenSpaceEventType.RIGHT_CLICK)
 }
 
@@ -1844,6 +2349,222 @@ function clearMeasurement() {
   measurePoints.value = []
   log('已清除所有测量标记', 'info')
 }
+
+// ── 体积计算 ──
+
+function toggleVolumeMeasure() {
+  if (isVolumeMeasuring.value) {
+    clearVolumeMeasure()
+  } else {
+    startVolumeMeasure()
+  }
+}
+
+function startVolumeMeasure() {
+  if (!viewer || isVolumeMeasuring.value) return
+  // 与其它绘制/测量模式互斥
+  deactivateOtherTools('volume')
+  isVolumeMeasuring.value = true
+  volumePoints.value = []
+  volumeResult.value = null
+  log('体积计算: 左键沿表面添加多边形顶点，右键完成（至少 3 个点）', 'info')
+
+  volumePickHandler = new Cesium.ScreenSpaceEventHandler(viewer.scene.canvas)
+  volumePickHandler.setInputAction(function (movement) {
+    let cartesian = viewer.scene.pickPosition(movement.position)
+    if (!Cesium.defined(cartesian)) {
+      // 兜底：拾取椭球/地形表面（体积对高度敏感，尽量取真实高程）
+      const carto = viewer.scene.camera.pickEllipsoid(movement.position, viewer.scene.globe.ellipsoid)
+      if (!Cesium.defined(carto)) return
+      const terrainHeight = viewer.scene.globe.getHeight(carto)
+      const height = (terrainHeight !== undefined && terrainHeight !== null) ? terrainHeight : 0
+      cartesian = viewer.scene.globe.ellipsoid.cartographicToCartesian(
+        Cesium.Cartographic.fromRadians(carto.longitude, carto.latitude, height)
+      )
+    }
+    addVolumePoint(cartesian)
+  }, Cesium.ScreenSpaceEventType.LEFT_CLICK)
+
+  volumePickHandler.setInputAction(function () {
+    finishVolumeMeasure()
+  }, Cesium.ScreenSpaceEventType.RIGHT_CLICK)
+}
+
+function addVolumePoint(cartesian) {
+  const pts = volumePoints.value
+  pts.push(cartesian)
+
+  const pointEntity = viewer.entities.add({
+    position: cartesian,
+    point: {
+      pixelSize: 10,
+      color: Cesium.Color.CYAN,
+      outlineColor: Cesium.Color.WHITE,
+      outlineWidth: 2
+    }
+  })
+  volumeEntities.value.push(pointEntity)
+
+  updateVolumeOutline()
+  updateVolumeResult()
+  log(`体积计算点 #${pts.length}`, 'info')
+}
+
+function updateVolumeOutline() {
+  if (volumeOutlineEntity) {
+    viewer.entities.remove(volumeOutlineEntity)
+    volumeEntities.value = volumeEntities.value.filter(e => e !== volumeOutlineEntity)
+    volumeOutlineEntity = null
+  }
+  const pts = volumePoints.value
+  if (pts.length < 2) return
+  const positions = pts.length >= 3 ? [...pts, pts[0]] : pts.slice()
+  volumeOutlineEntity = viewer.entities.add({
+    polyline: {
+      positions,
+      width: 2,
+      material: Cesium.Color.CYAN,
+      clampToGround: false
+    }
+  })
+  volumeEntities.value.push(volumeOutlineEntity)
+}
+
+function computeVolumeData(pts) {
+  // 将顶点转换到质心处的局部 ENU 平面，用扇面三角化估算水平投影面积与土方量
+  const n = pts.length
+  let lon = 0, lat = 0, h = 0
+  for (const p of pts) {
+    const c = Cesium.Cartographic.fromCartesian(p)
+    lon += c.longitude
+    lat += c.latitude
+    h += c.height
+  }
+  lon /= n; lat /= n; h /= n
+
+  const centroid = Cesium.Cartesian3.fromRadians(lon, lat, h)
+  const toLocal = Cesium.Matrix4.inverse(
+    Cesium.Transforms.eastNorthUpToFixedFrame(centroid),
+    new Cesium.Matrix4()
+  )
+  const local = pts.map(p => Cesium.Matrix4.multiplyByPoint(toLocal, p, new Cesium.Cartesian3()))
+
+  // 从质心向每条边构成三角形：质心处 z = 0，三角形平均绝对高程 = 质心高程 + 顶点相对高程均值
+  let area = 0
+  let volume = 0
+  for (let i = 0; i < n; i++) {
+    const j = (i + 1) % n
+    const b = local[i]
+    const c = local[j]
+    const triArea = 0.5 * Math.abs(b.x * c.y - c.x * b.y)
+    const triAvgHeight = h + (b.z + c.z) / 3
+    area += triArea
+    volume += triArea * (triAvgHeight - volumeBaseHeight.value)
+  }
+  return { area, volume, avgHeight: h }
+}
+
+function updateVolumeResult() {
+  const pts = volumePoints.value
+  if (pts.length < 3) {
+    volumeResult.value = null
+    return
+  }
+  volumeResult.value = computeVolumeData(pts)
+  updateVolumeLabel()
+}
+
+function updateVolumeLabel() {
+  if (volumeLabelEntity) {
+    viewer.entities.remove(volumeLabelEntity)
+    volumeEntities.value = volumeEntities.value.filter(e => e !== volumeLabelEntity)
+    volumeLabelEntity = null
+  }
+  const pts = volumePoints.value
+  if (pts.length < 3 || !volumeResult.value) return
+  let lon = 0, lat = 0, h = 0
+  for (const p of pts) {
+    const c = Cesium.Cartographic.fromCartesian(p)
+    lon += c.longitude
+    lat += c.latitude
+    h += c.height
+  }
+  const n = pts.length
+  const r = volumeResult.value
+  volumeLabelEntity = viewer.entities.add({
+    position: Cesium.Cartesian3.fromRadians(lon / n, lat / n, h / n),
+    label: {
+      text: `面积: ${formatArea(r.area)}\n体积: ${formatVolume(r.volume)}`,
+      font: '13px sans-serif',
+      fillColor: Cesium.Color.CYAN,
+      backgroundColor: new Cesium.Color(0, 0, 0, 0.7),
+      backgroundPadding: new Cesium.Cartesian2(8, 6),
+      pixelOffset: new Cesium.Cartesian2(0, -30),
+      style: Cesium.LabelStyle.FILL_AND_OUTLINE,
+      outlineWidth: 2,
+      outlineColor: Cesium.Color.BLACK,
+      horizontalOrigin: Cesium.HorizontalOrigin.CENTER,
+      verticalOrigin: Cesium.VerticalOrigin.BOTTOM
+    }
+  })
+  volumeEntities.value.push(volumeLabelEntity)
+}
+
+function finishVolumeMeasure() {
+  if (volumePickHandler) {
+    volumePickHandler.destroy()
+    volumePickHandler = null
+  }
+  isVolumeMeasuring.value = false
+  const pts = volumePoints.value
+  if (pts.length < 3) {
+    log('体积计算需要至少 3 个点', 'warn')
+    return
+  }
+  const r = computeVolumeData(pts)
+  volumeResult.value = r
+  updateVolumeLabel()
+  log(`体积计算完成: 面积 ${formatArea(r.area)}，体积 ${formatVolume(r.volume)}（基准高度 ${volumeBaseHeight.value} m）`, 'success')
+}
+
+function clearVolumeMeasure() {
+  if (volumePickHandler) {
+    volumePickHandler.destroy()
+    volumePickHandler = null
+  }
+  isVolumeMeasuring.value = false
+  for (const entity of volumeEntities.value) {
+    viewer.entities.remove(entity)
+  }
+  volumeEntities.value = []
+  volumePoints.value = []
+  volumeResult.value = null
+  volumeOutlineEntity = null
+  volumeLabelEntity = null
+  log('已清除体积计算标记', 'info')
+}
+
+function formatArea(area) {
+  const a = Math.abs(area)
+  if (a >= 1e6) return (area / 1e6).toFixed(3) + ' km²'
+  if (a >= 1e4) return (area / 1e4).toFixed(2) + ' 万m²'
+  return area.toFixed(2) + ' m²'
+}
+
+function formatVolume(volume) {
+  const v = Math.abs(volume)
+  if (v >= 1e8) return (volume / 1e8).toFixed(3) + ' 亿m³'
+  if (v >= 1e4) return (volume / 1e4).toFixed(2) + ' 万m³'
+  return volume.toFixed(2) + ' m³'
+}
+
+// 基准高度变化时实时重算
+watch(volumeBaseHeight, () => {
+  if (volumePoints.value.length >= 3) {
+    volumeResult.value = computeVolumeData(volumePoints.value)
+    updateVolumeLabel()
+  }
+})
 </script>
 
 <style>
@@ -1888,6 +2609,566 @@ function clearMeasurement() {
 }
 ::-webkit-scrollbar-thumb:hover {
   background: rgba(108, 142, 239, 0.4);
+}
+
+/* ── 顶部标题 ── */
+.app-header {
+  position: fixed;
+  top: 16px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 200;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 28px;
+  background: rgba(11, 13, 20, 0.85);
+  backdrop-filter: blur(24px) saturate(1.4);
+  -webkit-backdrop-filter: blur(24px) saturate(1.4);
+  border: 1px solid rgba(232, 237, 245, 0.08);
+  border-radius: 14px;
+  box-shadow: 0 8px 40px rgba(0, 0, 0, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.04);
+  transition: all 0.3s ease;
+}
+.app-header:hover {
+  border-color: rgba(108, 142, 239, 0.25);
+  box-shadow: 0 8px 40px rgba(0, 0, 0, 0.5), 0 0 20px rgba(108, 142, 239, 0.08);
+}
+.header-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  background: linear-gradient(135deg, rgba(108, 142, 239, 0.2), rgba(56, 217, 169, 0.15));
+  border-radius: 10px;
+  color: #6C8EEF;
+}
+.header-title {
+  font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+  font-weight: 700;
+  font-size: 18px;
+  letter-spacing: 0.02em;
+  color: #E8EDF5;
+  margin: 0;
+  white-space: nowrap;
+}
+
+/* ── 右侧工具栏 ── */
+.side-toolbar {
+  position: fixed;
+  top: 50%;
+  right: 16px;
+  transform: translateY(-50%);
+  z-index: 200;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 8px;
+  background: rgba(11, 13, 20, 0.85);
+  backdrop-filter: blur(24px) saturate(1.4);
+  -webkit-backdrop-filter: blur(24px) saturate(1.4);
+  border: 1px solid rgba(232, 237, 245, 0.08);
+  border-radius: 14px;
+  box-shadow: 0 8px 40px rgba(0, 0, 0, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.04);
+}
+.toolbar-btn {
+  min-width: 96px;
+  height: 36px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 12px;
+  background: transparent;
+  border: none;
+  border-radius: 10px;
+  color: #7A8499;
+  cursor: pointer;
+  transition: all 0.2s ease;
+  position: relative;
+  justify-content: flex-start;
+}
+.toolbar-btn:hover {
+  color: #E8EDF5;
+  background: rgba(108, 142, 239, 0.12);
+}
+.toolbar-btn.active {
+  color: var(--accent-teal, #38D9A9);
+  background: rgba(56, 217, 169, 0.12);
+  box-shadow: inset 0 0 0 1px rgba(56, 217, 169, 0.25);
+}
+.toolbar-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+.toolbar-btn:disabled:hover {
+  color: #7A8499;
+  background: transparent;
+}
+.toolbar-label {
+  font-family: 'Inter', sans-serif;
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+}
+.toolbar-divider {
+  width: calc(100% - 16px);
+  height: 1px;
+  background: rgba(232, 237, 245, 0.08);
+  margin: 2px auto;
+}
+
+/* ── 右上角：显示模式切换按钮 ── */
+.mode-switch-btn {
+  position: fixed;
+  top: 16px;
+  right: 16px;
+  z-index: 260;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 16px;
+  background: rgba(11, 13, 20, 0.85);
+  backdrop-filter: blur(24px) saturate(1.4);
+  -webkit-backdrop-filter: blur(24px) saturate(1.4);
+  border: 1px solid rgba(232, 237, 245, 0.08);
+  border-radius: 10px;
+  color: #7A8499;
+  font-family: 'Inter', sans-serif;
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: 0.02em;
+  cursor: pointer;
+  transition: all 0.2s ease;
+  box-shadow: 0 8px 40px rgba(0, 0, 0, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.04);
+}
+.mode-switch-btn:hover {
+  color: #E8EDF5;
+  background: rgba(108, 142, 239, 0.12);
+}
+.mode-switch-btn.active {
+  color: var(--accent-teal, #38D9A9);
+  background: rgba(56, 217, 169, 0.12);
+  box-shadow: inset 0 0 0 1px rgba(56, 217, 169, 0.25);
+}
+.mode-switch-btn.switching svg {
+  animation: modeBtnPulse 0.45s ease;
+}
+@keyframes modeBtnPulse {
+  0% { transform: scale(1); }
+  50% { transform: scale(1.35); }
+  100% { transform: scale(1); }
+}
+
+/* ── 模式切换过渡遮罩（从按钮处扩散的圆环） ── */
+.mode-transition {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 500;
+  pointer-events: none;
+  background: #04050a;
+  animation: modeIris 0.8s cubic-bezier(0.7, 0, 0.3, 1) forwards;
+}
+@keyframes modeIris {
+  0%   { clip-path: circle(0% at calc(100% - 64px) 38px); }
+  50%  { clip-path: circle(130% at calc(100% - 64px) 38px); }
+  75%  { clip-path: circle(130% at calc(100% - 64px) 38px); }
+  100% { clip-path: circle(0% at calc(100% - 64px) 38px); }
+}
+
+/* ── 数据加载弹出面板 ── */
+.asset-panel {
+  position: fixed;
+  top: 50%;
+  transform: translateY(-50%);
+  right: 128px;
+  width: 300px;
+  max-height: 70vh;
+  z-index: 210;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 14px;
+  background: rgba(11, 13, 20, 0.92);
+  backdrop-filter: blur(24px) saturate(1.4);
+  -webkit-backdrop-filter: blur(24px) saturate(1.4);
+  border: 1px solid rgba(232, 237, 245, 0.1);
+  border-radius: 14px;
+  box-shadow: 0 8px 40px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.04);
+}
+.asset-panel-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-bottom: 10px;
+  border-bottom: 1px solid rgba(232, 237, 245, 0.08);
+}
+.asset-panel-title {
+  font-family: 'Inter', sans-serif;
+  font-weight: 600;
+  font-size: 13px;
+  letter-spacing: 0.03em;
+  color: #E8EDF5;
+}
+.asset-panel-close {
+  background: none;
+  border: none;
+  color: #7A8499;
+  font-size: 14px;
+  cursor: pointer;
+  padding: 2px 6px;
+  border-radius: 6px;
+  transition: all 0.2s;
+}
+.asset-panel-close:hover {
+  color: #E8EDF5;
+  background: rgba(108, 142, 239, 0.12);
+}
+.asset-refresh-btn {
+  padding: 8px 14px;
+  background: rgba(108, 142, 239, 0.1);
+  color: #E8EDF5;
+  border: 1px solid rgba(108, 142, 239, 0.25);
+  border-radius: 10px;
+  cursor: pointer;
+  font-family: 'Inter', sans-serif;
+  font-size: 12px;
+  font-weight: 500;
+  transition: all 0.2s ease;
+  text-align: center;
+}
+.asset-refresh-btn:hover {
+  background: rgba(108, 142, 239, 0.2);
+  border-color: rgba(108, 142, 239, 0.4);
+}
+.asset-refresh-btn.loading {
+  opacity: 0.5;
+  cursor: not-allowed;
+  pointer-events: none;
+}
+.asset-panel-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  overflow-y: auto;
+  max-height: 320px;
+}
+.asset-panel-item {
+  padding: 8px 10px;
+  background: rgba(26, 30, 46, 0.7);
+  border: 1px solid rgba(232, 237, 245, 0.06);
+  border-radius: 8px;
+  cursor: pointer;
+  transition: all 0.2s;
+}
+.asset-panel-item:hover {
+  background: rgba(108, 142, 239, 0.1);
+  border-color: rgba(108, 142, 239, 0.3);
+}
+.asset-panel-info {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 4px;
+}
+.asset-panel-name {
+  font-family: 'Inter', sans-serif;
+  font-size: 12px;
+  color: #E8EDF5;
+  font-weight: 500;
+}
+.asset-panel-id {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 10px;
+  color: #5A6377;
+}
+.asset-panel-meta {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+.asset-panel-type,
+.asset-panel-status {
+  font-size: 10px;
+  padding: 1px 6px;
+  border-radius: 4px;
+  font-weight: 500;
+}
+.asset-panel-type {
+  background: rgba(108, 142, 239, 0.15);
+  color: #6C8EEF;
+}
+.asset-panel-type.terrain {
+  background: rgba(56, 217, 169, 0.12);
+  color: #38D9A9;
+}
+.asset-panel-type.imagery {
+  background: rgba(249, 115, 92, 0.12);
+  color: #F9735C;
+}
+.asset-panel-status {
+  background: rgba(232, 237, 245, 0.08);
+  color: #7A8499;
+}
+.asset-panel-status.ready {
+  background: rgba(56, 217, 169, 0.12);
+  color: #38D9A9;
+}
+.asset-panel-empty {
+  padding: 20px 12px;
+  text-align: center;
+  color: #5A6377;
+  font-size: 12px;
+  font-family: 'Inter', sans-serif;
+}
+.asset-panel-history {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  border-top: 1px solid rgba(232, 237, 245, 0.08);
+  padding-top: 10px;
+  overflow-y: auto;
+  max-height: 160px;
+}
+.asset-panel-history-title {
+  font-family: 'Inter', sans-serif;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  color: #7A8499;
+}
+.asset-panel-history-item {
+  padding: 6px 8px;
+  background: rgba(26, 30, 46, 0.7);
+  border: 1px solid rgba(232, 237, 245, 0.06);
+  border-radius: 8px;
+  cursor: pointer;
+  transition: all 0.2s;
+}
+.asset-panel-history-item:hover {
+  background: rgba(108, 142, 239, 0.1);
+  border-color: rgba(108, 142, 239, 0.3);
+}
+.asset-panel-history-name {
+  display: block;
+  font-family: 'Inter', sans-serif;
+  font-size: 12px;
+  color: #E8EDF5;
+  font-weight: 500;
+}
+.asset-panel-history-meta {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 10px;
+  color: #5A6377;
+}
+
+/* ── 设置弹出面板 ── */
+.settings-panel {
+  position: fixed;
+  top: 50%;
+  transform: translateY(-50%);
+  right: 128px;
+  width: 280px;
+  max-height: 70vh;
+  z-index: 210;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px;
+  background: rgba(11, 13, 20, 0.92);
+  backdrop-filter: blur(24px) saturate(1.4);
+  -webkit-backdrop-filter: blur(24px) saturate(1.4);
+  border: 1px solid rgba(232, 237, 245, 0.1);
+  border-radius: 14px;
+  box-shadow: 0 8px 40px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.04);
+}
+.settings-panel-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-bottom: 10px;
+  border-bottom: 1px solid rgba(232, 237, 245, 0.08);
+}
+.settings-panel-title {
+  font-family: 'Inter', sans-serif;
+  font-weight: 600;
+  font-size: 13px;
+  letter-spacing: 0.03em;
+  color: #E8EDF5;
+}
+.settings-panel-close {
+  background: none;
+  border: none;
+  color: #7A8499;
+  font-size: 14px;
+  cursor: pointer;
+  padding: 2px 6px;
+  border-radius: 6px;
+  transition: all 0.2s;
+}
+.settings-panel-close:hover {
+  color: #E8EDF5;
+  background: rgba(108, 142, 239, 0.12);
+}
+.settings-panel-section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.settings-panel-subtitle {
+  font-family: 'Inter', sans-serif;
+  font-weight: 600;
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: #7A8499;
+}
+.settings-panel-enu {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.settings-panel-enu-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.settings-panel-enu-label {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 11px;
+  color: #7A8499;
+  width: 90px;
+  flex-shrink: 0;
+}
+.settings-panel-enu-input {
+  flex: 1;
+  background: rgba(0, 0, 0, 0.3);
+  border: 1px solid rgba(232, 237, 245, 0.06);
+  border-radius: 6px;
+  color: #E8EDF5;
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 12px;
+  padding: 6px 10px;
+  outline: none;
+  transition: border-color 0.2s;
+}
+.settings-panel-enu-input:focus {
+  border-color: rgba(108, 142, 239, 0.5);
+  box-shadow: 0 0 0 2px rgba(108, 142, 239, 0.1);
+}
+.settings-panel-apply-btn {
+  margin-top: 4px;
+  width: 100%;
+  padding: 8px 14px;
+  background: rgba(108, 142, 239, 0.1);
+  color: #E8EDF5;
+  border: 1px solid rgba(108, 142, 239, 0.25);
+  border-radius: 10px;
+  cursor: pointer;
+  font-family: 'Inter', sans-serif;
+  font-size: 12px;
+  font-weight: 500;
+  transition: all 0.2s ease;
+  text-align: center;
+}
+.settings-panel-apply-btn:hover {
+  background: rgba(108, 142, 239, 0.2);
+  border-color: rgba(108, 142, 239, 0.4);
+}
+
+/* ── 体积计算面板 ── */
+.volume-panel {
+  position: fixed;
+  top: 50%;
+  transform: translateY(-50%);
+  right: 128px;
+  width: 240px;
+  z-index: 210;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 14px;
+  background: rgba(11, 13, 20, 0.92);
+  backdrop-filter: blur(24px) saturate(1.4);
+  -webkit-backdrop-filter: blur(24px) saturate(1.4);
+  border: 1px solid rgba(232, 237, 245, 0.1);
+  border-radius: 14px;
+  box-shadow: 0 8px 40px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.04);
+}
+.volume-panel-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-bottom: 10px;
+  border-bottom: 1px solid rgba(232, 237, 245, 0.08);
+}
+.volume-panel-title {
+  font-family: 'Inter', sans-serif;
+  font-weight: 600;
+  font-size: 13px;
+  letter-spacing: 0.03em;
+  color: #E8EDF5;
+}
+.volume-panel-close {
+  background: none;
+  border: none;
+  color: #7A8499;
+  font-size: 14px;
+  cursor: pointer;
+  padding: 2px 6px;
+  border-radius: 6px;
+  transition: all 0.2s;
+}
+.volume-panel-close:hover {
+  color: #E8EDF5;
+  background: rgba(108, 142, 239, 0.12);
+}
+.volume-panel-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.volume-panel-label {
+  font-family: 'Inter', sans-serif;
+  font-size: 12px;
+  color: #9AA3B5;
+  white-space: nowrap;
+}
+.volume-panel-input {
+  width: 110px;
+  background: rgba(0, 0, 0, 0.3);
+  border: 1px solid rgba(232, 237, 245, 0.06);
+  border-radius: 6px;
+  color: #E8EDF5;
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 12px;
+  padding: 6px 10px;
+  outline: none;
+  transition: border-color 0.2s;
+}
+.volume-panel-input:focus {
+  border-color: rgba(56, 217, 169, 0.4);
+}
+.volume-panel-stat {
+  font-family: 'Inter', sans-serif;
+  font-size: 12px;
+  color: #9AA3B5;
+}
+.volume-panel-stat b {
+  color: #38D9A9;
+  font-family: 'JetBrains Mono', monospace;
+  font-weight: 600;
+}
+.volume-panel-hint {
+  font-family: 'Inter', sans-serif;
+  font-size: 11px;
+  line-height: 1.5;
+  color: #6B7488;
 }
 
 /* ── 鼠标坐标显示 ── */
