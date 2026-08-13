@@ -53,7 +53,6 @@
               <input type="checkbox" :checked="layer.visible" @change.stop="$emit('toggle-layer', { id: layer.id, visible: $event.target.checked })" />
               <span>{{ layer.name }}</span>
             </label>
-            <span class="tag">{{ layer.detail }}</span>
           </div>
         </div>
       </div>
@@ -95,7 +94,7 @@
                 class="mini-btn"
                 :class="{ active: cr.inverse }"
                 @click="$emit('toggle-clip-inverse', cr.id)"
-              >{{ cr.inverse ? '内部' : '挖孔' }}</button>
+              >{{ cr.inverse ? 'remaining' : 'segmented' }}</button>
               <button class="mini-btn danger" @click="$emit('remove-clip-region', cr.id)" title="删除">✕</button>
             </div>
           </div>

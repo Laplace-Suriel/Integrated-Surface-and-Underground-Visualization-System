@@ -365,6 +365,8 @@ const clipRegions = ref([])             // { id, name, points, polygonCollection
 const clipTargetTilesetId = ref(null)   // 要裁剪的目标 tileset id，null 时不裁剪任何 tileset
 let clipDrawHandler = null
 let clipPreviewPrimitive = null
+let clipCameraFrozen = false
+let clipDrawPlane = null
 
 // ── 空间量测 ──
 const isMeasuring = ref(false)
@@ -441,11 +443,11 @@ const layers = computed(() => {
   for (const ts of tilesets.value) {
     all.push({ id: `tileset-${ts.assetId}`, name: ts.name, type: 'tileset', visible: ts.visible, detail: `Asset ${ts.assetId}`, indent: false })
   }
-  // 为每个裁剪区域添加子图层（两部分：挖孔/保留），始终显示在列表中
+  // 为每个裁剪区域添加子图层（两部分：segmented/remaining），始终显示在列表中
   for (const cr of clipRegions.value) {
     all.push({
       id: `clip-${cr.id}-out`,
-      name: `├ ${cr.name} [挖孔]`,
+      name: `├ ${cr.name} [segmented]`,
       type: 'clip-out',
       visible: cr.enabled && !cr.inverse,
       detail: '保留外部',
@@ -454,7 +456,7 @@ const layers = computed(() => {
     })
     all.push({
       id: `clip-${cr.id}-in`,
-      name: `├ ${cr.name} [保留]`,
+      name: `├ ${cr.name} [remaining]`,
       type: 'clip-in',
       visible: cr.enabled && cr.inverse,
       detail: '保留内部',
@@ -717,6 +719,7 @@ onMounted(async () => {
   // ── 初始化 3D 场景拾取 ──
   pickHandler = new Cesium.ScreenSpaceEventHandler(viewer.scene.canvas)
   pickHandler.setInputAction(function (movement) {
+    if (anyToolActive.value) return
     const pickedObject = viewer.scene.pick(movement.position)
 
     // 恢复上一个 feature 的高亮
@@ -1829,7 +1832,11 @@ function applyFreeCamera(free) {
     c.tiltEventTypes = []
     c.translateEventTypes = [{ eventType: LEFT, modifier: SHIFT }] // Shift+左键=平移
     c.zoomEventTypes = [RIGHT, WHEEL, PINCH]
-    setupMiddleOrbit()
+    if (!clipCameraFrozen) {
+      setupMiddleOrbit()
+    } else {
+      disposeMiddleOrbit()
+    }
   } else {
     c.maximumTiltAngle = undefined
     viewer.camera.constrainedAxis = Cesium.Cartesian3.UNIT_Z
@@ -1878,6 +1885,32 @@ function disposeMiddleOrbit() {
     middleOrbitHandler.destroy()
     middleOrbitHandler = null
   }
+}
+
+function setClipCameraFrozen(frozen) {
+  if (!viewer) return
+  clipCameraFrozen = frozen
+  viewer.scene.screenSpaceCameraController.enableInputs = !frozen
+  if (frozen) {
+    disposeMiddleOrbit()
+  } else {
+    applyFreeCamera(isDataMode.value)
+  }
+}
+
+function setupClipDrawPlane() {
+  const center = (dataBoundingSphere && dataBoundingSphere.center) || enuOrigin
+  if (!center) return null
+  const normal = Cesium.Cartesian3.clone(viewer.camera.directionWC, new Cesium.Cartesian3())
+  Cesium.Cartesian3.normalize(normal, normal)
+  return Cesium.Plane.fromPointNormal(center, normal)
+}
+
+function pickOnClipDrawPlane(windowPosition) {
+  if (!clipDrawPlane) return null
+  const ray = viewer.camera.getPickRay(windowPosition)
+  if (!ray) return null
+  return Cesium.IntersectionTests.rayPlane(ray, clipDrawPlane, new Cesium.Cartesian3())
 }
 
 /**
@@ -1982,7 +2015,7 @@ function handleClipSubLayerToggle(id, visible) {
   }
   applyClipPolygonCollection()
   log(visible
-    ? (cr.inverse ? `${cr.name}: 保留内部` : `${cr.name}: 挖孔（保留外部）`)
+    ? (cr.inverse ? `${cr.name}: remaining` : `${cr.name}: segmented`)
     : `${cr.name}: 裁剪已禁用`, 'info')
 }
 
@@ -2010,18 +2043,15 @@ function startClipDrawing() {
   deactivateOtherTools('clip')
   isDrawingClip.value = true
   currentClipPoints.value = []
-  log('裁剪绘制: 左键点击添加点，右键完成多边形（至少3个点）', 'info')
+  clipDrawPlane = setupClipDrawPlane()
+  setClipCameraFrozen(true)
+  log('裁剪绘制: 视角已锁定，可在当前屏幕平面任意落点，右键完成多边形（至少3个点）', 'info')
 
   clipDrawHandler = new Cesium.ScreenSpaceEventHandler(viewer.scene.canvas)
 
   clipDrawHandler.setInputAction(function (movement) {
-    let cartesian = viewer.scene.pickPosition(movement.position)
-    if (!Cesium.defined(cartesian)) {
-      // 若 pickPosition 失败，用 pickEllipsoid 兜底（裁剪只需经纬度，高度无关紧要）
-      const carto = viewer.scene.camera.pickEllipsoid(movement.position, viewer.scene.globe.ellipsoid)
-      if (!Cesium.defined(carto)) return
-      cartesian = viewer.scene.globe.ellipsoid.cartographicToCartesian(carto)
-    }
+    const cartesian = pickOnClipDrawPlane(movement.position)
+    if (!Cesium.defined(cartesian)) return
     currentClipPoints.value.push(Cesium.Cartesian3.clone(cartesian))
     updateClipPreview()
     log(`已选择点 #${currentClipPoints.value.length}`, 'info')
@@ -2120,7 +2150,9 @@ function finishClipDrawing() {
 
   // 应用到裁剪目标
   applyClipPolygonCollection()
-  log(`裁剪区域「${cr.name}」已创建（${pts.length} 个点），左键挖孔，切换保留内部可看另一部分`, 'success')
+  clipDrawPlane = null
+  setClipCameraFrozen(false)
+  log(`裁剪区域「${cr.name}」已创建（${pts.length} 个点），左键 segmented，切换 remaining 可看另一部分`, 'success')
 }
 
 function cancelClipDrawing() {
@@ -2134,6 +2166,8 @@ function cancelClipDrawing() {
     viewer.scene.primitives.remove(clipPreviewPrimitive)
     clipPreviewPrimitive = null
   }
+  clipDrawPlane = null
+  setClipCameraFrozen(false)
   log('裁剪绘制已取消', 'info')
 }
 
@@ -2154,7 +2188,7 @@ function applyClipPolygonCollection() {
   // 所以所有生效区域共享同一个模式；以最后一个区域的设置为准，模式混合时给出提示
   const last = activeClips[activeClips.length - 1]
   if (activeClips.some(cr => cr.inverse !== last.inverse)) {
-    log('多个裁剪区域的模式不一致（挖孔/保留内部），已按最后操作的区域统一应用到全部区域', 'warn')
+    log('多个裁剪区域的模式不一致（segmented/remaining），已按最后操作的区域统一应用到全部区域', 'warn')
   }
 
   // 将全部激活的裁剪多边形合并进同一个集合，多个区域同时生效
@@ -2201,7 +2235,7 @@ function toggleClipInverse(clipId) {
   if (!cr) return
   cr.inverse = !cr.inverse
   applyClipPolygonCollection()
-  log(cr.inverse ? `${cr.name}: 切换为保留内部` : `${cr.name}: 切换为挖孔（保留外部）`, 'info')
+  log(cr.inverse ? `${cr.name}: 切换为 remaining` : `${cr.name}: 切换为 segmented`, 'info')
 }
 
 // ── 空间量测 ──
