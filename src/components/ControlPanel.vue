@@ -53,8 +53,50 @@
               <input type="checkbox" :checked="layer.visible" @change.stop="$emit('toggle-layer', { id: layer.id, visible: $event.target.checked })" />
               <span>{{ layer.name }}</span>
             </label>
+            <span v-if="layer.detail" class="tag">{{ layer.detail }}</span>
           </div>
         </div>
+      </div>
+
+      <div class="property-panel" @click.stop>
+        <div class="props-title">属性表</div>
+        <template v-if="selectedLayer">
+          <div class="props-object-name">{{ selectedLayerName }}</div>
+          <div class="props-table">
+            <div
+              v-for="row in selectedLayer.attributes"
+              :key="row.label"
+              class="props-row"
+            >
+              <span class="props-label">{{ row.label }}</span>
+              <span class="props-value">{{ row.value }}</span>
+            </div>
+          </div>
+          <div v-if="selectedLayer.canEditPointSize" class="props-editor">
+            <label class="props-editor-label" :for="`point-size-${selectedLayer.id}`">Point size</label>
+            <div class="point-size-control">
+              <input
+                :id="`point-size-${selectedLayer.id}`"
+                class="point-size-range"
+                type="range"
+                min="1"
+                max="20"
+                step="0.5"
+                :value="selectedLayer.pointSize"
+                @input="emitPointSize(selectedLayer.id, $event.target.value)"
+              />
+              <input
+                class="point-size-input"
+                type="number"
+                min="1"
+                max="20"
+                step="0.5"
+                :value="selectedLayer.pointSize"
+                @input="emitPointSize(selectedLayer.id, $event.target.value)"
+              />
+            </div>
+          </div>
+        </template>
       </div>
     </div>
 
@@ -141,7 +183,8 @@ const emit = defineEmits([
   'remove-clip-region',
   'toggle-clip-inverse',
   'set-clip-target',
-  'select-layer'
+  'select-layer',
+  'update-layer-point-size'
 ])
 
 // ── 选中对象相关 ──
@@ -183,6 +226,13 @@ function onContextAction(action) {
   if (action === 'zoom') emit('zoom-to-layer', { id: layerId })
   else if (action === 'delete') emit('delete-layer', { id: layerId })
   else if (action === 'props') emit('show-layer-props', { id: layerId })
+}
+
+function emitPointSize(layerId, value) {
+  emit('update-layer-point-size', {
+    id: layerId,
+    pointSize: Number(value)
+  })
 }
 
 function hideContextMenu() {
@@ -315,12 +365,36 @@ onUnmounted(() => {
 .layer-item:hover { border-color: rgba(232,237,245,0.1); }
 .layer-item.selected { border-color: var(--accent-coral); box-shadow: 0 0 0 1px rgba(249,115,92,0.15); }
 .layer-item.selected .toggle-label span { color: #fff; }
-.layer-row { display: flex; justify-content: space-between; align-items: center; padding: 8px 10px; }
+.layer-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 8px 10px; }
 .toggle-label { display: flex; align-items: center; gap: 8px; cursor: pointer; font-size: 13px; color: var(--text-primary); font-family: 'Inter',sans-serif; font-weight: 500; }
+.toggle-label span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .toggle-label input[type="checkbox"] { appearance: none; width: 16px; height: 16px; border: 1.5px solid var(--text-muted); border-radius: 4px; background: transparent; cursor: pointer; position: relative; flex-shrink: 0; transition: all 0.2s; }
 .toggle-label input[type="checkbox"]:checked { background: var(--accent-blue); border-color: var(--accent-blue); }
 .toggle-label input[type="checkbox"]:checked::after { content: ''; position: absolute; top: 2px; left: 5px; width: 4px; height: 8px; border: solid #fff; border-width: 0 1.5px 1.5px 0; transform: rotate(45deg); }
 .tag { font-family: 'JetBrains Mono',monospace; font-size: 10px; color: var(--text-secondary); background: rgba(255,255,255,0.04); padding: 2px 6px; border-radius: 4px; white-space: nowrap; }
+.property-panel {
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  padding: 10px;
+  min-height: 118px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  background: rgba(0, 0, 0, 0.2);
+}
+.props-title { font-family: 'Inter',sans-serif; font-size: 10px; font-weight: 600; color: var(--accent-coral); letter-spacing: 0.04em; }
+.props-object-name { font-family: 'Inter',sans-serif; font-size: 12px; font-weight: 600; color: var(--text-primary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.props-table { display: flex; flex-direction: column; gap: 1px; border: 1px solid var(--border-subtle); border-radius: var(--radius-sm); overflow: hidden; background: rgba(0,0,0,0.16); }
+.props-row { display: grid; grid-template-columns: minmax(76px, 0.85fr) minmax(0, 1.15fr); gap: 8px; padding: 5px 7px; border-bottom: 1px solid var(--border-subtle); font-family: 'Inter',sans-serif; font-size: 11px; line-height: 1.35; }
+.props-row:last-child { border-bottom: 0; }
+.props-label { color: var(--text-secondary); }
+.props-value { color: var(--text-primary); text-align: right; overflow-wrap: anywhere; }
+.props-editor { display: flex; flex-direction: column; gap: 6px; }
+.props-editor-label { font-family: 'Inter',sans-serif; font-size: 11px; color: var(--text-secondary); }
+.point-size-control { display: grid; grid-template-columns: minmax(0, 1fr) 56px; align-items: center; gap: 8px; }
+.point-size-range { width: 100%; accent-color: var(--accent-blue); }
+.point-size-input { width: 56px; box-sizing: border-box; padding: 5px 6px; background: rgba(0,0,0,0.22); border: 1px solid var(--border-subtle); border-radius: var(--radius-sm); color: var(--text-primary); font-family: 'JetBrains Mono',monospace; font-size: 11px; }
+.point-size-input:focus { outline: none; border-color: var(--border-accent); }
 .context-menu { position: fixed; z-index: 1000; background: rgba(11,13,20,0.92); backdrop-filter: blur(16px); border: 1px solid rgba(232,237,245,0.1); border-radius: var(--radius-md); padding: 4px 0; min-width: 140px; box-shadow: 0 8px 32px rgba(0,0,0,0.6); overflow: hidden; }
 .context-item { padding: 8px 14px; cursor: pointer; font-family: 'Inter',sans-serif; font-size: 12px; color: var(--text-secondary); transition: background 0.12s, color 0.12s; }
 .context-item:hover { background: var(--bg-hover); color: var(--text-primary); }

@@ -32,6 +32,7 @@
     @delete-layer="handleDeleteLayer"
     @zoom-to-layer="handleZoomToLayer"
     @show-layer-props="handleShowLayerProps"
+    @update-layer-point-size="handleUpdateLayerPointSize"
     @toggle-terrain="toggleTerrain"
   />
 
@@ -358,6 +359,15 @@ const modeTransitioning = ref(false)
 // ── 对象选择 ──
 const selectedLayerId = ref(null)
 
+const DEFAULT_POINT_SIZE = 3
+const MIN_POINT_SIZE = 1
+const MAX_POINT_SIZE = 20
+const localPointSizes = ref({
+  'point-cloud': DEFAULT_POINT_SIZE,
+  las: DEFAULT_POINT_SIZE,
+  pcd: DEFAULT_POINT_SIZE
+})
+
 // ── 多边形裁剪状态 ──
 const isDrawingClip = ref(false)
 const currentClipPoints = ref([])       // 世界坐标 Cartesian3[]
@@ -426,22 +436,154 @@ let lasBoundingSphere = null
 let pcdBoundingSphere = null
 let demBoundingSphere = null
 
+function clampPointSize(value) {
+  const parsed = Number(value)
+  if (!Number.isFinite(parsed)) return DEFAULT_POINT_SIZE
+  return Math.min(MAX_POINT_SIZE, Math.max(MIN_POINT_SIZE, parsed))
+}
+
+function formatCount(value) {
+  return Number(value || 0).toLocaleString('zh-CN')
+}
+
+function formatRadius(sphere) {
+  return sphere ? `${sphere.radius.toFixed(2)} m` : '--'
+}
+
+function getPointSizeForLayer(id) {
+  if (id?.startsWith('tileset-')) {
+    const assetId = parseInt(id.replace('tileset-', ''))
+    const ts = tilesets.value.find(t => t.assetId === assetId)
+    return ts?.pointSize ?? DEFAULT_POINT_SIZE
+  }
+  return localPointSizes.value[id] ?? DEFAULT_POINT_SIZE
+}
+
+function setLocalPointSize(id, pointSize) {
+  localPointSizes.value = {
+    ...localPointSizes.value,
+    [id]: clampPointSize(pointSize)
+  }
+}
+
+function buildAttributes(rows) {
+  return rows.filter(row => row.value !== undefined && row.value !== null)
+}
+
+function applyPointSizeToCollection(collection, pointSize) {
+  if (!collection) return
+  const nextSize = clampPointSize(pointSize)
+  for (let i = 0; i < collection.length; i++) {
+    collection.get(i).pixelSize = nextSize
+  }
+  viewer?.scene?.requestRender?.()
+}
+
+function applyTilesetPointSize(ts) {
+  if (!ts?.primitive) return
+  try {
+    ts.primitive.style = new Cesium.Cesium3DTileStyle({
+      pointSize: clampPointSize(ts.pointSize)
+    })
+    viewer?.scene?.requestRender?.()
+  } catch (e) {
+    log('设置 3D Tiles 点大小失败（可能非点云 tileset）', 'warn')
+  }
+}
+
 const layers = computed(() => {
   const all = []
   if (pointCloudLoaded.value) {
-    all.push({ id: 'point-cloud', name: '点云', type: 'pointcloud', visible: pointCloudVisible.value, detail: `${pointCount.value} 点`, indent: false })
+    const pointSize = getPointSizeForLayer('point-cloud')
+    all.push({
+      id: 'point-cloud',
+      name: '点云',
+      type: 'pointcloud',
+      visible: pointCloudVisible.value,
+      detail: `${formatCount(pointCount.value)} 点`,
+      indent: false,
+      canEditPointSize: true,
+      pointSize,
+      attributes: buildAttributes([
+        { label: '类型', value: '文本点云' },
+        { label: '点数', value: formatCount(pointCount.value) },
+        { label: '半径', value: formatRadius(pcBoundingSphere) },
+        { label: 'Point size', value: `${pointSize}px` }
+      ])
+    })
   }
   if (lasLoaded.value) {
-    all.push({ id: 'las', name: 'LAS', type: 'pointcloud', visible: lasVisible.value, detail: `${lasCount.value} 点`, indent: false })
+    const pointSize = getPointSizeForLayer('las')
+    all.push({
+      id: 'las',
+      name: 'LAS',
+      type: 'pointcloud',
+      visible: lasVisible.value,
+      detail: `${formatCount(lasCount.value)} 点`,
+      indent: false,
+      canEditPointSize: true,
+      pointSize,
+      attributes: buildAttributes([
+        { label: '类型', value: 'LAS 点云' },
+        { label: '点数', value: formatCount(lasCount.value) },
+        { label: '半径', value: formatRadius(lasBoundingSphere) },
+        { label: 'Point size', value: `${pointSize}px` }
+      ])
+    })
   }
   if (pcdLoaded.value) {
-    all.push({ id: 'pcd', name: 'PCD', type: 'pointcloud', visible: pcdVisible.value, detail: `${pcdCount.value} 点`, indent: false })
+    const pointSize = getPointSizeForLayer('pcd')
+    all.push({
+      id: 'pcd',
+      name: 'PCD',
+      type: 'pointcloud',
+      visible: pcdVisible.value,
+      detail: `${formatCount(pcdCount.value)} 点`,
+      indent: false,
+      canEditPointSize: true,
+      pointSize,
+      attributes: buildAttributes([
+        { label: '类型', value: 'PCD 点云' },
+        { label: '点数', value: formatCount(pcdCount.value) },
+        { label: '半径', value: formatRadius(pcdBoundingSphere) },
+        { label: 'Point size', value: `${pointSize}px` }
+      ])
+    })
   }
   if (demLoaded.value) {
-    all.push({ id: 'dem', name: 'DEM', type: 'dem', visible: demVisible.value, detail: demGrid.value, indent: false })
+    all.push({
+      id: 'dem',
+      name: 'DEM',
+      type: 'dem',
+      visible: demVisible.value,
+      detail: demGrid.value,
+      indent: false,
+      canEditPointSize: false,
+      attributes: buildAttributes([
+        { label: '类型', value: 'DEM 地形' },
+        { label: '网格', value: demGrid.value },
+        { label: '半径', value: formatRadius(demBoundingSphere) }
+      ])
+    })
   }
   for (const ts of tilesets.value) {
-    all.push({ id: `tileset-${ts.assetId}`, name: ts.name, type: 'tileset', visible: ts.visible, detail: `Asset ${ts.assetId}`, indent: false })
+    const pointSize = ts.pointSize ?? DEFAULT_POINT_SIZE
+    all.push({
+      id: `tileset-${ts.assetId}`,
+      name: ts.name,
+      type: 'tileset',
+      visible: ts.visible,
+      detail: `Asset ${ts.assetId}`,
+      indent: false,
+      canEditPointSize: true,
+      pointSize,
+      attributes: buildAttributes([
+        { label: '类型', value: '3D Tiles' },
+        { label: 'Asset ID', value: ts.assetId },
+        { label: '半径', value: formatRadius(ts.boundingSphere) },
+        { label: 'Point size', value: `${pointSize}px` }
+      ])
+    })
   }
   // 为每个裁剪区域添加子图层（两部分：segmented/remaining），始终显示在列表中
   for (const cr of clipRegions.value) {
@@ -452,7 +594,14 @@ const layers = computed(() => {
       visible: cr.enabled && !cr.inverse,
       detail: '保留外部',
       indent: true,
-      clipId: cr.id
+      clipId: cr.id,
+      canEditPointSize: false,
+      attributes: buildAttributes([
+        { label: '类型', value: '裁剪区域' },
+        { label: '模式', value: 'segmented' },
+        { label: '点数', value: cr.points.length },
+        { label: '状态', value: cr.enabled && !cr.inverse ? '启用' : '未启用' }
+      ])
     })
     all.push({
       id: `clip-${cr.id}-in`,
@@ -461,7 +610,14 @@ const layers = computed(() => {
       visible: cr.enabled && cr.inverse,
       detail: '保留内部',
       indent: true,
-      clipId: cr.id
+      clipId: cr.id,
+      canEditPointSize: false,
+      attributes: buildAttributes([
+        { label: '类型', value: '裁剪区域' },
+        { label: '模式', value: 'remaining' },
+        { label: '点数', value: cr.points.length },
+        { label: '状态', value: cr.enabled && cr.inverse ? '启用' : '未启用' }
+      ])
     })
   }
   return all
@@ -474,6 +630,26 @@ function handleToggleLayer({ id, visible }) {
   else if (id === 'dem') toggleDem(visible)
   else if (id.startsWith('tileset-')) toggleTileset(id, visible)
   else if (id.startsWith('clip-')) handleClipSubLayerToggle(id, visible)
+}
+
+function handleUpdateLayerPointSize({ id, pointSize }) {
+  const nextSize = clampPointSize(pointSize)
+  if (id === 'point-cloud') {
+    setLocalPointSize(id, nextSize)
+    applyPointSizeToCollection(pointCloudPrimitive, nextSize)
+  } else if (id === 'las') {
+    setLocalPointSize(id, nextSize)
+    applyPointSizeToCollection(lasPrimitive, nextSize)
+  } else if (id === 'pcd') {
+    setLocalPointSize(id, nextSize)
+    applyPointSizeToCollection(pcdPrimitive, nextSize)
+  } else if (id.startsWith('tileset-')) {
+    const assetId = parseInt(id.replace('tileset-', ''))
+    const ts = tilesets.value.find(t => t.assetId === assetId)
+    if (!ts) return
+    ts.pointSize = nextSize
+    applyTilesetPointSize(ts)
+  }
 }
 
 function handleDeleteLayer({ id }) {
@@ -890,11 +1066,12 @@ function createPointCollection(positions, colors, pixelSize) {
   const collection = viewer.scene.primitives.add(
     new Cesium.PointPrimitiveCollection()
   )
+  const pointSize = clampPointSize(pixelSize)
   for (let i = 0; i < positions.length; i++) {
     collection.add({
       position: positions[i],
       color: colors[i],
-      pixelSize: pixelSize || 3,
+      pixelSize: pointSize,
       outlineWidth: 0,
       disableDepthTestDistance: Number.POSITIVE_INFINITY
     })
@@ -1681,8 +1858,10 @@ async function loadTileset(assetId, assetName) {
       name: tsName,
       primitive: tileset,
       visible: true,
+      pointSize: DEFAULT_POINT_SIZE,
       boundingSphere: tileset.boundingSphere
     })
+    applyTilesetPointSize(tilesets.value[tilesets.value.length - 1])
 
     log(`3D Tiles ${tsName} 加载成功`, 'success')
 
