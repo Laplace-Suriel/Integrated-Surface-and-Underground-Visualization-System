@@ -3,7 +3,7 @@
     <div class="panel-header">
       <div class="panel-header-left">
         <span class="status-dot" :class="{ active: layers.length > 0 }"></span>
-        <h3 class="panel-title">GeoView</h3>
+        <h3 class="panel-title">信息总览</h3>
       </div>
       <button class="panel-toggle" @click="$emit('toggle')" title="收起面板">
         <svg width="16" height="16" viewBox="0 0 16 16" fill="none">
@@ -16,61 +16,60 @@
     <div class="section">
       <div class="section-title">上传队列</div>
       <div v-if="ionUploadQueue.length > 0" class="upload-queue">
-        <div
-          v-for="item in ionUploadQueue"
-          :key="item.id"
-          class="upload-item"
-          :class="item.status"
-        >
-          <div class="upload-info">
-            <span class="upload-name">{{ item.name }}</span>
-            <span class="upload-status-tag">{{ statusLabel(item.status) }}</span>
-          </div>
-          <div v-if="item.status === 'uploading' || item.status === 'processing'" class="progress-bar">
-            <div class="progress-fill" :style="{ width: item.percent + '%' }"></div>
+          <div
+            v-for="item in ionUploadQueue"
+            :key="item.id"
+            class="upload-item"
+            :class="item.status"
+          >
+            <div class="upload-info">
+              <span class="upload-name">{{ item.name }}</span>
+              <span class="upload-status-tag">{{ statusLabel(item.status) }}</span>
+            </div>
+            <div v-if="item.status === 'uploading' || item.status === 'processing'" class="progress-bar">
+              <div class="progress-fill" :style="{ width: item.percent + '%' }"></div>
+            </div>
           </div>
         </div>
-      </div>
-      <div v-else class="empty-hint">暂无上传任务，请从「数据加载」按钮上传文件</div>
+        <div v-else class="empty-hint">暂无上传任务，请从「数据加载」按钮上传文件</div>
     </div>
 
     <div class="section">
       <div class="section-title">已加载图层</div>
-      <div class="layer-list">
-        <div
-          v-for="layer in layers"
-          :key="layer.id"
-          class="layer-item"
-          :class="{
-            'layer-sub': layer.indent,
-            selected: selectedLayerId === layer.id
-          }"
-          @click.stop="$emit('select-layer', layer.id)"
-          @contextmenu.prevent="onContextMenu($event, layer)"
-        >
-          <div class="layer-row">
-            <label class="toggle-label" :class="{ 'toggle-sub': layer.indent }">
-              <input type="checkbox" :checked="layer.visible" @change.stop="$emit('toggle-layer', { id: layer.id, visible: $event.target.checked })" />
-              <span>{{ layer.name }}</span>
-            </label>
-            <span v-if="layer.detail" class="tag">{{ layer.detail }}</span>
+        <div class="layer-list">
+          <div
+            v-for="layer in layers"
+            :key="layer.id"
+            class="layer-item"
+            :class="{
+              'layer-sub': layer.indent,
+              selected: selectedLayerId === layer.id
+            }"
+            @click.stop="$emit('select-layer', layer.id)"
+            @contextmenu.prevent="onContextMenu($event, layer)"
+          >
+            <div class="layer-row">
+              <div class="toggle-label" :class="{ 'toggle-sub': layer.indent }">
+                <input type="checkbox" :style="{ '--layer-check': layer.color || '#04121A' }" :checked="layer.visible" @change.stop="$emit('toggle-layer', { id: layer.id, visible: $event.target.checked })" />
+                <span>{{ layer.name }}</span>
+              </div>
+              <span v-if="layer.detail" class="tag">{{ layer.detail }}</span>
+            </div>
           </div>
         </div>
-      </div>
+    </div>
 
-      <div class="property-panel" @click.stop>
-        <div class="props-title">属性表</div>
+    <div class="section">
+      <div class="section-title">属性表</div>
+        <div class="property-panel" @click.stop>
         <template v-if="selectedLayer">
-          <div class="props-object-name">{{ selectedLayerName }}</div>
-          <div class="props-table">
-            <div
-              v-for="row in selectedLayer.attributes"
-              :key="row.label"
-              class="props-row"
-            >
-              <span class="props-label">{{ row.label }}</span>
-              <span class="props-value">{{ row.value }}</span>
-            </div>
+          <div
+            v-for="row in selectedLayer.attributes"
+            :key="row.label"
+            class="perf-row"
+          >
+            <span class="perf-label">{{ row.label }}</span>
+            <span class="perf-value">{{ row.value }}</span>
           </div>
           <div v-if="selectedLayer.canEditPointSize" class="props-editor">
             <label class="props-editor-label" :for="`point-size-${selectedLayer.id}`">Point size</label>
@@ -97,16 +96,8 @@
             </div>
           </div>
         </template>
-      </div>
-    </div>
-
-    <div class="section">
-      <div class="section-title">地形</div>
-      <div class="btn-group">
-        <button class="action-btn small" :class="{ active: terrainEnabled }" @click="$emit('toggle-terrain')">
-          {{ terrainEnabled ? '地形 开' : '地形 关' }}
-        </button>
-      </div>
+        <div v-else class="empty-hint">请先选择一个图层查看属性</div>
+        </div>
     </div>
 
     <!-- ── 操作面板：选中对象后显示 ── -->
@@ -144,17 +135,45 @@
       </template>
     </div>
 
+    <div class="section">
+      <div class="section-title">性能监控</div>
+      <div class="perf-body">
+          <div class="perf-row">
+            <span class="perf-label">帧率 FPS</span>
+            <span class="perf-value" :class="{ warn: perfStats.fps > 0 && perfStats.fps < 30 }">{{ perfStats.fps }}</span>
+          </div>
+          <div class="perf-row">
+            <span class="perf-label">帧耗时</span>
+            <span class="perf-value">{{ perfStats.frameMs }} ms</span>
+          </div>
+          <div class="perf-row">
+            <span class="perf-label">3D Tiles 瓦片</span>
+            <span class="perf-value">{{ perfStats.tilesLoaded }} <i>加载</i> / {{ perfStats.tilesVisible }} <i>可见</i></span>
+          </div>
+          <div class="perf-row">
+            <span class="perf-label">瓦片内存</span>
+            <span class="perf-value">{{ perfStats.memoryMB }} MB</span>
+          </div>
+          <div class="perf-row">
+            <span class="perf-label">点云渲染点</span>
+            <span class="perf-value">{{ formatCount(perfStats.points) }}</span>
+          </div>
+        </div>
     </div>
 
-    <div
-      v-if="contextMenu.show"
-      class="context-menu"
-      :style="{ left: contextMenu.x + 'px', top: contextMenu.y + 'px' }"
-    >
-      <div class="context-item" @click="onContextAction('zoom')">Zoom To</div>
-      <div class="context-item" @click="onContextAction('delete')">Delete</div>
-      <div class="context-item" @click="onContextAction('props')">属性</div>
     </div>
+
+    <Teleport to="body">
+      <div
+        v-if="contextMenu.show"
+        class="context-menu"
+        :style="{ left: contextMenu.x + 'px', top: contextMenu.y + 'px' }"
+      >
+        <div class="context-item" @click="onContextAction('zoom')">Zoom To</div>
+        <div class="context-item" @click="onContextAction('delete')">Delete</div>
+        <div class="context-item" @click="onContextAction('props')">属性</div>
+      </div>
+    </Teleport>
   </div>
 </template>
 
@@ -166,7 +185,7 @@ const props = defineProps({
   isLoading: Boolean,
   ionUploadQueue: { type: Array, default: () => [] },
   ionUploading: { type: Boolean, default: false },
-  terrainEnabled: { type: Boolean, default: true },
+  perfStats: { type: Object, default: () => ({ fps: 0, frameMs: '0.0', tilesLoaded: 0, tilesVisible: 0, memoryMB: '0.0', points: 0 }) },
   clipRegions: { type: Array, default: () => [] },
   clipTargetTilesetId: { type: Number, default: null },
   tilesets: { type: Array, default: () => [] },
@@ -179,13 +198,16 @@ const emit = defineEmits([
   'delete-layer',
   'zoom-to-layer',
   'show-layer-props',
-  'toggle-terrain',
   'remove-clip-region',
   'toggle-clip-inverse',
   'set-clip-target',
   'select-layer',
   'update-layer-point-size'
 ])
+
+function formatCount(value) {
+  return Number(value || 0).toLocaleString('zh-CN')
+}
 
 // ── 选中对象相关 ──
 const selectedLayer = computed(() => {
@@ -254,77 +276,90 @@ onUnmounted(() => {
 </script>
 
 <style scoped>
-/* === Design Tokens === */
+/* === Design Tokens（科技暗色 + 亮青蓝主题） === */
 :root {
-  --bg-surface: rgba(11, 13, 20, 0.82);
-  --bg-elevated: rgba(26, 30, 46, 0.7);
-  --bg-hover: rgba(108, 142, 239, 0.08);
-  --border-subtle: rgba(232, 237, 245, 0.06);
-  --border-accent: rgba(108, 142, 239, 0.2);
-  --text-primary: #E8EDF5;
-  --text-secondary: #7A8499;
-  --text-muted: #5A6377;
-  --accent-blue: #6C8EEF;
-  --accent-teal: #38D9A9;
+  --bg-surface: rgba(7, 26, 58, 0.72);
+  --bg-elevated: rgba(12, 36, 76, 0.6);
+  --bg-hover: rgba(0, 229, 255, 0.1);
+  --border-subtle: rgba(0, 229, 255, 0.16);
+  --border-accent: rgba(0, 229, 255, 0.5);
+  --text-primary: #E6FBFF;
+  --text-secondary: #B7E3F2;
+  --text-muted: #6E9FC4;
+  --accent-blue: #4DC9FF;
+  --accent-teal: #00E5FF;
   --accent-coral: #F9735C;
   --radius-sm: 6px;
   --radius-md: 10px;
   --radius-lg: 14px;
 }
 .control-panel {
-  position: fixed; top: 16px; left: 16px; z-index: 100;
+  position: fixed; top: 50%; left: 16px; z-index: 100;
+  transform: translateY(-50%);
   width: 320px; max-height: calc(100vh - 80px);
   background: var(--bg-surface);
-  backdrop-filter: blur(24px) saturate(1.4);
-  -webkit-backdrop-filter: blur(24px) saturate(1.4);
+  backdrop-filter: blur(16px) saturate(1.4);
+  -webkit-backdrop-filter: blur(16px) saturate(1.4);
   border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-lg);
-  box-shadow: 0 8px 40px rgba(0,0,0,0.5), inset 0 1px 0 rgba(255,255,255,0.04);
+  border-radius: 16px;
+  box-shadow: 0 8px 40px rgba(0,0,0,0.5), 0 0 20px rgba(0, 229, 255, 0.1), inset 0 1px 0 rgba(255,255,255,0.05);
   display: flex; flex-direction: column; overflow: hidden;
   transition: transform 0.35s cubic-bezier(0.16,1,0.3,1), opacity 0.25s ease;
 }
 .panel-header {
   display: flex; align-items: center; justify-content: space-between;
-  padding: 14px 16px 12px; border-bottom: 1px solid var(--border-subtle); flex-shrink: 0;
+  padding: 15px 16px 14px; flex-shrink: 0;
+  background: linear-gradient(180deg, rgba(34, 82, 122, 0.9) 0%, rgba(20, 58, 88, 0.95) 60%, rgba(12, 38, 64, 0.85) 100%);
+  border-bottom: 1px solid rgba(0, 229, 255, 0.3);
+  box-shadow: 0 2px 14px rgba(0, 229, 255, 0.1), inset 0 1px 0 rgba(255, 255, 255, 0.08);
 }
 .panel-header-left { display: flex; align-items: center; gap: 10px; }
 .status-dot {
   width: 8px; height: 8px; border-radius: 50%; background: var(--text-muted);
   transition: background 0.35s ease, box-shadow 0.35s ease;
 }
-.status-dot.active { background: var(--accent-teal); box-shadow: 0 0 8px rgba(56,217,169,0.4); }
+.status-dot.active { background: var(--accent-teal); box-shadow: 0 0 8px rgba(0,229,255,0.5); }
 .panel-title {
-  font-family: 'Inter',sans-serif; font-weight: 600; font-size: 15px;
-  letter-spacing: -0.01em; color: var(--text-primary); margin: 0;
+  font-family: 'Inter','PingFang SC','Microsoft YaHei',sans-serif; font-weight: 700; font-size: 16px;
+  letter-spacing: 0.12em; color: #00E5FF; margin: 0; white-space: nowrap;
+  text-shadow: 0 0 10px rgba(0, 229, 255, 0.6);
 }
 .panel-toggle {
-  background: none; border: none; color: var(--text-muted);
+  background: none; border: none; color: #6E9FC4;
   cursor: pointer; padding: 4px; border-radius: var(--radius-sm);
   display: flex; align-items: center; justify-content: center;
   transition: color 0.2s, background 0.2s;
 }
-.panel-toggle:hover { color: var(--text-primary); background: var(--bg-hover); }
+.panel-toggle:hover { color: #00E5FF; background: rgba(0, 229, 255, 0.1); box-shadow: 0 0 10px rgba(0, 229, 255, 0.12); }
 .panel-body {
-  flex: 1; overflow-y: auto; padding: 12px 16px 16px;
-  display: flex; flex-direction: column; gap: 12px;
+  flex: 1; overflow-y: auto; padding: 14px 16px 18px;
+  display: flex; flex-direction: column; gap: 14px;
 }
-.section { display: flex; flex-direction: column; gap: 8px; }
+.section { display: flex; flex-direction: column; gap: 10px; }
+/* 分组标题：与右侧工具栏同款（居中、无底色、下边框） */
 .section-title {
-  font-family: 'Inter',sans-serif; font-weight: 600; font-size: 11px;
-  text-transform: uppercase; letter-spacing: 0.06em; color: var(--text-secondary); padding: 0 0 2px 0;
+  font-family: 'Inter','PingFang SC','Microsoft YaHei',sans-serif;
+  font-weight: 700;
+  font-size: 13px;
+  letter-spacing: 0.06em;
+  text-align: center;
+  color: #E6FBFF;
+  padding: 2px 2px 8px;
+  border-bottom: 1px solid rgba(0, 229, 255, 0.18);
 }
 .section-title.collapsible { cursor: pointer; user-select: none; display: flex; align-items: center; gap: 4px; padding: 4px 0; margin: -4px 0; }
 .section-title.collapsible:hover { color: var(--text-primary); }
 .collapse-arrow { font-size: 8px; color: var(--text-muted); transition: transform 0.2s; display: inline-block; }
 .collapse-arrow.expanded { transform: rotate(90deg); }
+/* 卡片式按钮：与右侧工具栏同风格（独立底色 + 圆角 + 悬停上浮 + 选中高亮） */
 .action-btn {
-  padding: 8px 14px; background: var(--bg-elevated); color: var(--text-primary);
-  border: 1px solid var(--border-subtle); border-radius: var(--radius-md);
-  cursor: pointer; font-family: 'Inter',sans-serif; font-size: 12px; font-weight: 500;
+  padding: 9px 14px; background: rgba(12, 36, 76, 0.55); color: #B7E3F2;
+  border: 1px solid rgba(0, 229, 255, 0.12); border-radius: 12px;
+  cursor: pointer; font-family: 'Inter','PingFang SC','Microsoft YaHei',sans-serif; font-size: 12px; font-weight: 500;
   transition: all 0.2s ease; text-align: center;
 }
-.action-btn:hover { background: var(--bg-hover); border-color: var(--border-accent); color: #fff; }
-.action-btn:active { transform: scale(0.98); }
+.action-btn:hover { background: rgba(0, 229, 255, 0.1); border-color: rgba(0, 229, 255, 0.32); color: #E6FBFF; box-shadow: 0 0 14px rgba(0, 229, 255, 0.15); transform: translateY(-1px); }
+.action-btn:active { transform: translateY(0) scale(0.98); }
 .action-btn.loading { opacity: 0.5; cursor: not-allowed; pointer-events: none; }
 .action-btn.loading::after {
   content: ''; display: inline-block; width: 12px; height: 12px; margin-left: 6px;
@@ -332,70 +367,70 @@ onUnmounted(() => {
   border-radius: 50%; animation: spin 0.6s linear infinite; vertical-align: middle;
 }
 @keyframes spin { to { transform: rotate(360deg); } }
-.action-btn.active { background: rgba(249,115,92,0.12); border-color: rgba(249,115,92,0.3); color: var(--accent-coral); }
-.action-btn.primary { background: rgba(108,142,239,0.12); border-color: rgba(108,142,239,0.2); color: var(--accent-blue); }
-.action-btn.primary:hover { background: rgba(108,142,239,0.2); border-color: rgba(108,142,239,0.35); }
+.action-btn.active { background: rgba(0,229,255,0.16); border-color: rgba(0,229,255,0.45); color: var(--accent-teal); box-shadow: inset 0 0 0 1px rgba(0,229,255,0.25), 0 0 16px rgba(0,229,255,0.2); }
+.action-btn.primary { background: rgba(0,229,255,0.1); border-color: rgba(0,229,255,0.25); color: var(--accent-teal); }
+.action-btn.primary:hover { background: rgba(0,229,255,0.16); border-color: rgba(0,229,255,0.4); }
 .action-btn.small { font-size: 11px; padding: 6px 10px; }
 .btn-group { display: flex; gap: 6px; }
 .btn-group .action-btn { flex: 1; }
 .upload-queue { display: flex; flex-direction: column; gap: 4px; }
-.empty-hint { font-size: 12px; color: var(--text-secondary, #7A8499); padding: 8px 0; text-align: center; }
-.upload-item { padding: 8px 10px; background: var(--bg-elevated); border-radius: var(--radius-sm); border: 1px solid var(--border-subtle); }
+.empty-hint { font-size: 12px; color: var(--text-secondary, #B7E3F2); padding: 8px 0; text-align: center; }
+/* === Performance Monitor === */
+.perf-body { display: flex; flex-direction: column; gap: 7px; padding: 6px 2px 8px; }
+.perf-row { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.perf-label { font-family: 'Inter','PingFang SC','Microsoft YaHei',sans-serif; font-size: 11px; color: var(--text-secondary); white-space: nowrap; }
+.perf-value { font-family: 'JetBrains Mono',monospace; font-size: 12px; font-weight: 600; color: var(--text-primary); white-space: nowrap; }
+.perf-value i { font-style: normal; font-size: 9px; font-weight: 400; color: var(--text-muted); }
+.perf-value.warn { color: #F5C242; text-shadow: 0 0 8px rgba(245, 194, 66, 0.4); }
+.upload-item { padding: 8px 10px; background: rgba(12, 36, 76, 0.45); border-radius: 8px; }
 .upload-info { display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px; }
 .upload-name { font-size: 12px; color: var(--text-primary); font-weight: 500; }
 .upload-status-tag { font-size: 10px; padding: 1px 6px; border-radius: 4px; font-weight: 500; }
-.upload-item.uploading .upload-status-tag { background: rgba(108,142,239,0.15); color: var(--accent-blue); }
+.upload-item.uploading .upload-status-tag { background: rgba(0,229,255,0.12); color: var(--accent-teal); }
 .upload-item.processing .upload-status-tag { background: rgba(249,115,92,0.12); color: var(--accent-coral); }
-.upload-item.done .upload-status-tag { background: rgba(56,217,169,0.12); color: var(--accent-teal); }
+.upload-item.done .upload-status-tag { background: rgba(0,229,255,0.12); color: var(--accent-teal); }
 .upload-item.error .upload-status-tag { background: rgba(239,68,68,0.12); color: #ef4444; }
 .progress-bar { height: 3px; background: rgba(255,255,255,0.06); border-radius: 2px; overflow: hidden; }
-.progress-fill { height: 100%; background: linear-gradient(90deg,var(--accent-blue),var(--accent-teal)); transition: width 0.3s ease; border-radius: 2px; }
+.progress-fill { height: 100%; background: linear-gradient(90deg,var(--accent-teal),#4DC9FF); transition: width 0.3s ease; border-radius: 2px; }
 .layer-list {
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-sm);
   height: 200px;
   overflow-y: auto;
   padding: 4px;
   display: flex;
   flex-direction: column;
   gap: 4px;
-  background: rgba(0, 0, 0, 0.2);
 }
-.layer-item { background: var(--bg-elevated); border: 1px solid var(--border-subtle); border-radius: var(--radius-sm); overflow: hidden; transition: border-color 0.2s, box-shadow 0.2s; cursor: default; }
-.layer-item:hover { border-color: rgba(232,237,245,0.1); }
-.layer-item.selected { border-color: var(--accent-coral); box-shadow: 0 0 0 1px rgba(249,115,92,0.15); }
-.layer-item.selected .toggle-label span { color: #fff; }
+.layer-item { background: rgba(12, 36, 76, 0.45); border: 1px solid transparent; border-radius: 8px; overflow: hidden; transition: background 0.2s, box-shadow 0.2s; cursor: default; }
+.layer-item:hover { background: rgba(0,229,255,0.08); box-shadow: 0 0 10px rgba(0,229,255,0.1); }
+.layer-item.selected { background: rgba(0,229,255,0.12); box-shadow: inset 0 0 0 1px rgba(0,229,255,0.25), 0 0 12px rgba(0,229,255,0.15); }
+.layer-item.selected .toggle-label span { color: #E6FBFF; }
 .layer-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 8px 10px; }
-.toggle-label { display: flex; align-items: center; gap: 8px; cursor: pointer; font-size: 13px; color: var(--text-primary); font-family: 'Inter',sans-serif; font-weight: 500; }
+.toggle-label { display: flex; align-items: center; gap: 8px; cursor: pointer; font-size: 13px; color: var(--text-primary); font-family: 'Inter','PingFang SC','Microsoft YaHei',sans-serif; font-weight: 500; line-height: 1.5; }
 .toggle-label span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .toggle-label input[type="checkbox"] { appearance: none; width: 16px; height: 16px; border: 1.5px solid var(--text-muted); border-radius: 4px; background: transparent; cursor: pointer; position: relative; flex-shrink: 0; transition: all 0.2s; }
-.toggle-label input[type="checkbox"]:checked { background: var(--accent-blue); border-color: var(--accent-blue); }
-.toggle-label input[type="checkbox"]:checked::after { content: ''; position: absolute; top: 2px; left: 5px; width: 4px; height: 8px; border: solid #fff; border-width: 0 1.5px 1.5px 0; transform: rotate(45deg); }
-.tag { font-family: 'JetBrains Mono',monospace; font-size: 10px; color: var(--text-secondary); background: rgba(255,255,255,0.04); padding: 2px 6px; border-radius: 4px; white-space: nowrap; }
+.toggle-label input[type="checkbox"]:checked { background: var(--accent-teal); border-color: var(--accent-teal); box-shadow: 0 0 8px rgba(0,229,255,0.35); }
+.toggle-label input[type="checkbox"]:checked::after { content: ''; position: absolute; top: 1px; left: 4px; width: 5px; height: 10px; border: solid #FFFFFF; border-width: 0 2px 2px 0; transform: rotate(45deg); filter: drop-shadow(0 0 2px var(--layer-check, rgba(0,0,0,0.5))); }
+.tag { font-family: 'JetBrains Mono',monospace; font-size: 10px; color: var(--text-secondary); background: rgba(0,229,255,0.08); padding: 2px 6px; border-radius: 4px; white-space: nowrap; }
 .property-panel {
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-sm);
   padding: 10px;
   min-height: 118px;
   display: flex;
   flex-direction: column;
   gap: 8px;
-  background: rgba(0, 0, 0, 0.2);
 }
-.props-title { font-family: 'Inter',sans-serif; font-size: 10px; font-weight: 600; color: var(--accent-coral); letter-spacing: 0.04em; }
-.props-object-name { font-family: 'Inter',sans-serif; font-size: 12px; font-weight: 600; color: var(--text-primary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.props-table { display: flex; flex-direction: column; gap: 1px; border: 1px solid var(--border-subtle); border-radius: var(--radius-sm); overflow: hidden; background: rgba(0,0,0,0.16); }
-.props-row { display: grid; grid-template-columns: minmax(76px, 0.85fr) minmax(0, 1.15fr); gap: 8px; padding: 5px 7px; border-bottom: 1px solid var(--border-subtle); font-family: 'Inter',sans-serif; font-size: 11px; line-height: 1.35; }
-.props-row:last-child { border-bottom: 0; }
-.props-label { color: var(--text-secondary); }
-.props-value { color: var(--text-primary); text-align: right; overflow-wrap: anywhere; }
+/* 属性值沿用性能监控样式，但允许换行以免长值溢出 */
+.property-panel .perf-value {
+  white-space: normal;
+  text-align: right;
+  overflow-wrap: anywhere;
+}
 .props-editor { display: flex; flex-direction: column; gap: 6px; }
 .props-editor-label { font-family: 'Inter',sans-serif; font-size: 11px; color: var(--text-secondary); }
 .point-size-control { display: grid; grid-template-columns: minmax(0, 1fr) 56px; align-items: center; gap: 8px; }
-.point-size-range { width: 100%; accent-color: var(--accent-blue); }
-.point-size-input { width: 56px; box-sizing: border-box; padding: 5px 6px; background: rgba(0,0,0,0.22); border: 1px solid var(--border-subtle); border-radius: var(--radius-sm); color: var(--text-primary); font-family: 'JetBrains Mono',monospace; font-size: 11px; }
-.point-size-input:focus { outline: none; border-color: var(--border-accent); }
-.context-menu { position: fixed; z-index: 1000; background: rgba(11,13,20,0.92); backdrop-filter: blur(16px); border: 1px solid rgba(232,237,245,0.1); border-radius: var(--radius-md); padding: 4px 0; min-width: 140px; box-shadow: 0 8px 32px rgba(0,0,0,0.6); overflow: hidden; }
+.point-size-range { width: 100%; accent-color: var(--accent-teal); }
+.point-size-input { width: 56px; box-sizing: border-box; padding: 5px 6px; background: rgba(9,30,66,0.55); border: 1px solid var(--border-subtle); border-radius: var(--radius-sm); color: var(--text-primary); font-family: 'JetBrains Mono',monospace; font-size: 11px; }
+.point-size-input:focus { outline: none; border-color: var(--border-accent); box-shadow: 0 0 0 2px rgba(0,229,255,0.1); }
+.context-menu { position: fixed; z-index: 1000; background: rgba(7,26,58,0.92); backdrop-filter: blur(16px); border: 1px solid rgba(0,229,255,0.28); border-radius: var(--radius-md); padding: 4px 0; min-width: 140px; box-shadow: 0 8px 32px rgba(0,0,0,0.6), 0 0 16px rgba(0,229,255,0.12); overflow: hidden; }
 .context-item { padding: 8px 14px; cursor: pointer; font-family: 'Inter',sans-serif; font-size: 12px; color: var(--text-secondary); transition: background 0.12s, color 0.12s; }
 .context-item:hover { background: var(--bg-hover); color: var(--text-primary); }
 .empty-state { padding: 12px; text-align: center; color: var(--text-muted); font-size: 12px; font-family: 'Inter',sans-serif; }
@@ -403,22 +438,22 @@ onUnmounted(() => {
 .clip-region-list { display: flex; flex-direction: column; gap: 4px; }
 .clip-region-item { display: flex; align-items: center; justify-content: space-between; padding: 6px 8px; background: var(--bg-elevated); border: 1px solid var(--border-subtle); border-radius: var(--radius-sm); }
 .clip-region-info { display: flex; align-items: center; gap: 6px; }
-.clip-region-name { font-family: 'Inter',sans-serif; font-size: 11px; color: var(--text-primary); font-weight: 500; }
+.clip-region-name { font-family: 'Inter','PingFang SC','Microsoft YaHei',sans-serif; font-size: 11px; color: var(--text-primary); font-weight: 500; }
 .clip-region-actions { display: flex; gap: 3px; }
-.mini-btn { padding: 2px 7px; background: transparent; color: var(--text-secondary); border: 1px solid var(--border-subtle); border-radius: 4px; cursor: pointer; font-family: 'Inter',sans-serif; font-size: 10px; font-weight: 500; transition: all 0.15s; }
-.mini-btn:hover { background: var(--bg-hover); color: var(--text-primary); }
-.mini-btn.active { background: rgba(56,217,169,0.1); border-color: rgba(56,217,169,0.3); color: var(--accent-teal); }
-.mini-btn.danger:hover { background: rgba(239,68,68,0.1); border-color: rgba(239,68,68,0.3); color: #ef4444; }
+.mini-btn { padding: 2px 8px; background: rgba(12, 36, 76, 0.55); color: var(--text-secondary); border: 1px solid rgba(0, 229, 255, 0.12); border-radius: 8px; cursor: pointer; font-family: 'Inter',sans-serif; font-size: 10px; font-weight: 500; transition: all 0.15s; }
+.mini-btn:hover { background: rgba(0,229,255,0.1); border-color: rgba(0,229,255,0.32); color: var(--text-primary); box-shadow: 0 0 10px rgba(0,229,255,0.12); }
+.mini-btn.active { background: rgba(0,229,255,0.16); border-color: rgba(0,229,255,0.45); color: var(--accent-teal); box-shadow: inset 0 0 0 1px rgba(0,229,255,0.2), 0 0 10px rgba(0,229,255,0.15); }
+.mini-btn.danger:hover { background: rgba(239,68,68,0.12); border-color: rgba(239,68,68,0.4); color: #ef4444; box-shadow: 0 0 10px rgba(239,68,68,0.15); }
 /* === Operations Panel === */
 .ops-divider { height: 1px; background: var(--border-subtle); margin: 0; }
-.ops-subtitle { font-family: 'Inter',sans-serif; font-weight: 600; font-size: 11px; letter-spacing: 0.04em; color: var(--accent-coral); }
+.ops-subtitle { font-family: 'Inter','PingFang SC','Microsoft YaHei',sans-serif; font-weight: 600; font-size: 11px; letter-spacing: 0.04em; color: var(--accent-teal); }
 /* === Indented sub-layers === */
-.layer-sub { margin-left: 16px; border-left: 1px solid rgba(232,237,245,0.06); }
+.layer-sub { margin-left: 16px; border-left: 1px solid rgba(0,229,255,0.12); }
 .toggle-sub { font-size: 12px; }
 .toggle-sub input[type="checkbox"] { width: 14px; height: 14px; }
 /* === Scrollbar === */
 ::-webkit-scrollbar { width: 4px; }
 ::-webkit-scrollbar-track { background: transparent; }
-::-webkit-scrollbar-thumb { background: rgba(108,142,239,0.15); border-radius: 2px; }
-::-webkit-scrollbar-thumb:hover { background: rgba(108,142,239,0.3); }
+::-webkit-scrollbar-thumb { background: rgba(0,229,255,0.2); border-radius: 2px; }
+::-webkit-scrollbar-thumb:hover { background: rgba(0,229,255,0.35); }
 </style>

@@ -51,13 +51,13 @@ const latestLog = computed(() => {
   left: 0;
   right: 0;
   z-index: 1000;
-  background: rgba(11, 13, 20, 0.88);
+  background: rgba(7, 26, 58, 0.78);
   backdrop-filter: blur(16px) saturate(1.2);
   -webkit-backdrop-filter: blur(16px) saturate(1.2);
-  border-top: 1px solid rgba(232, 237, 245, 0.06);
+  border-top: 1px solid rgba(0, 229, 255, 0.28);
   font-family: 'Inter', sans-serif;
   font-size: 12px;
-  color: #7A8499;
+  color: #B7E3F2;
   cursor: pointer;
   transition: all 0.25s ease;
   max-height: 35vh;
@@ -66,7 +66,7 @@ const latestLog = computed(() => {
 }
 
 .log-bar:hover {
-  background: rgba(11, 13, 20, 0.92);
+  background: rgba(7, 26, 58, 0.86);
 }
 
 .log-bar.expanded {
@@ -85,7 +85,7 @@ const latestLog = computed(() => {
 }
 
 .log-bar.expanded .log-bar-header {
-  border-bottom-color: rgba(232, 237, 245, 0.06);
+  border-bottom-color: rgba(0, 229, 255, 0.12);
 }
 
 .log-bar-icon {
@@ -98,7 +98,7 @@ const latestLog = computed(() => {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  color: #7A8499;
+  color: #B7E3F2;
   font-size: 12px;
   font-weight: 400;
 }
@@ -106,10 +106,10 @@ const latestLog = computed(() => {
 .log-bar-count {
   font-family: 'JetBrains Mono', monospace;
   font-size: 10px;
-  background: rgba(232, 237, 245, 0.06);
+  background: rgba(0, 229, 255, 0.1);
   padding: 1px 6px;
   border-radius: 4px;
-  color: #5A6377;
+  color: #6E9FC4;
   min-width: 18px;
   text-align: center;
 }
@@ -117,7 +117,7 @@ const latestLog = computed(() => {
 .log-bar-arrow {
   font-family: 'JetBrains Mono', monospace;
   font-size: 10px;
-  color: #5A6377;
+  color: #6E9FC4;
   transition: transform 0.2s ease;
 }
 
@@ -146,16 +146,16 @@ const latestLog = computed(() => {
 }
 
 .log-item:hover {
-  background: rgba(232, 237, 245, 0.03);
+  background: rgba(0, 229, 255, 0.05);
 }
 
-.log-item.info { color: #7A8499; }
-.log-item.success { color: #38D9A9; background: rgba(56, 217, 169, 0.06); }
+.log-item.info { color: #B7E3F2; }
+.log-item.success { color: #00E5FF; background: rgba(0, 229, 255, 0.06); }
 .log-item.warn { color: #F9735C; background: rgba(249, 115, 92, 0.06); }
 .log-item.error { color: #EF4444; background: rgba(239, 68, 68, 0.06); }
 
 .log-time {
-  color: #5A6377;
+  color: #6E9FC4;
   flex-shrink: 0;
   font-family: 'JetBrains Mono', monospace;
 }
@@ -167,7 +167,7 @@ const latestLog = computed(() => {
 .log-empty {
   padding: 10px;
   text-align: center;
-  color: #5A6377;
+  color: #6E9FC4;
   font-family: 'Inter', sans-serif;
   font-size: 12px;
 }
@@ -175,6 +175,6 @@ const latestLog = computed(() => {
 /* ── Scrollbar ── */
 ::-webkit-scrollbar { width: 4px; }
 ::-webkit-scrollbar-track { background: transparent; }
-::-webkit-scrollbar-thumb { background: rgba(108, 142, 239, 0.15); border-radius: 2px; }
-::-webkit-scrollbar-thumb:hover { background: rgba(108, 142, 239, 0.3); }
+::-webkit-scrollbar-thumb { background: rgba(0, 229, 255, 0.2); border-radius: 2px; }
+::-webkit-scrollbar-thumb:hover { background: rgba(0, 229, 255, 0.35); }
 </style>

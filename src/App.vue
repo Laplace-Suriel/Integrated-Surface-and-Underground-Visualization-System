@@ -1,8 +1,12 @@
 <template>
   <div id="cesiumContainer" ref="cesiumContainer"></div>
 
-  <!-- 顶部居中标题 -->
+  <!-- 顶部渐黑遮罩：从渐隐线高度向上渐黑 -->
+  <div class="top-fade"></div>
+
+  <!-- 顶部居中标题（科技感 HUD 标题框） -->
   <div class="app-header">
+    <span class="h-line left"></span>
     <div class="header-icon">
       <svg width="24" height="24" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
         <path d="M12 2L2 7L12 12L22 7L12 2Z" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/>
@@ -11,6 +15,61 @@
       </svg>
     </div>
     <h1 class="header-title">地上下一体可视化系统</h1>
+    <span class="h-line right"></span>
+  </div>
+
+  <!-- 右上角：日期时间与天气 HUD -->
+  <div class="datetime-weather">
+    <div class="dw-left">
+      <div class="dw-time">{{ timeText }}</div>
+      <div class="dw-date">{{ dateText }}</div>
+    </div>
+    <div class="dw-divider"></div>
+    <div class="dw-right">
+      <div class="dw-location">北京</div>
+      <div class="dw-weather-line">
+        <svg v-if="weatherIconType === 'sun'" class="dw-icon icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="12" cy="12" r="4"/>
+          <line x1="12" y1="2" x2="12" y2="5"/>
+          <line x1="12" y1="19" x2="12" y2="22"/>
+          <line x1="2" y1="12" x2="5" y2="12"/>
+          <line x1="19" y1="12" x2="22" y2="12"/>
+          <line x1="4.9" y1="4.9" x2="7" y2="7"/>
+          <line x1="17" y1="17" x2="19.1" y2="19.1"/>
+          <line x1="4.9" y1="19.1" x2="7" y2="17"/>
+          <line x1="17" y1="7" x2="19.1" y2="4.9"/>
+        </svg>
+        <svg v-else-if="weatherIconType === 'cloud'" class="dw-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z"/>
+        </svg>
+        <svg v-else-if="weatherIconType === 'rain'" class="dw-icon icon-rain" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z"/>
+          <line x1="8" y1="19" x2="8" y2="23"/>
+          <line x1="12" y1="19" x2="12" y2="23"/>
+          <line x1="16" y1="19" x2="16" y2="23"/>
+        </svg>
+        <svg v-else-if="weatherIconType === 'snow'" class="dw-icon icon-snow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z"/>
+          <line x1="8" y1="20.5" x2="7" y2="22.5"/>
+          <line x1="12" y1="20.5" x2="12" y2="23"/>
+          <line x1="16" y1="20.5" x2="17" y2="22.5"/>
+        </svg>
+        <svg v-else-if="weatherIconType === 'fog'" class="dw-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+          <line x1="5" y1="16" x2="19" y2="16"/>
+          <line x1="7" y1="12" x2="17" y2="12"/>
+          <line x1="9" y1="8" x2="15" y2="8"/>
+        </svg>
+        <svg v-else-if="weatherIconType === 'thunder'" class="dw-icon icon-thunder" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z"/>
+          <path d="M13 12.5l-3.5 4.5h3l-1.5 4"/>
+        </svg>
+        <svg v-else class="dw-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z"/>
+        </svg>
+        <span class="dw-temp">{{ weatherTemp }}</span>
+      </div>
+      <div class="dw-weather">{{ weatherLabel }}</div>
+    </div>
   </div>
 
   <ControlPanel
@@ -18,7 +77,7 @@
     :is-loading="isLoading"
     :ion-upload-queue="uploadQueue"
     :ion-uploading="isUploading"
-    :terrain-enabled="terrainEnabled"
+    :perf-stats="perfStats"
     :clip-regions="clipRegions"
     :clip-target-tileset-id="clipTargetTilesetId"
     :tilesets="tilesets"
@@ -33,22 +92,7 @@
     @zoom-to-layer="handleZoomToLayer"
     @show-layer-props="handleShowLayerProps"
     @update-layer-point-size="handleUpdateLayerPointSize"
-    @toggle-terrain="toggleTerrain"
   />
-
-  <!-- ── 右上角：显示模式切换 ── -->
-  <button
-    class="mode-switch-btn"
-    :class="{ active: isDataMode, switching: modeTransitioning }"
-    @click="toggleDataMode"
-    title="切换显示模式：局部模式仅显示加载的数据"
-  >
-    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-      <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/>
-      <circle cx="12" cy="12" r="3"/>
-    </svg>
-    <span>{{ isDataMode ? '局部模式' : '全局模式' }}</span>
-  </button>
 
   <!-- ── 模式切换过渡遮罩 ── -->
   <div v-if="modeTransitioning" class="mode-transition"></div>
@@ -57,22 +101,34 @@
 
   <!-- ── 右侧工具栏 ── -->
   <div class="side-toolbar">
-    <button class="toolbar-btn" title="数据加载" :class="{ active: assetPanelVisible }" @click="toggleAssetPanel" :disabled="anyToolActive">
+    <div class="toolbar-header">
+      <span class="toolbar-header-title">平台功能</span>
+    </div>
+    <div class="toolbar-body">
+      <!-- ── 数据 ── -->
+      <div class="toolbar-card-title">数据管理</div>
+    <button class="toolbar-btn accent-cyan" title="数据加载" :class="{ active: assetPanelVisible }" @click="toggleAssetPanel" :disabled="anyToolActive">
       <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
         <rect x="3" y="3" width="18" height="18" rx="2"/>
         <line x1="3" y1="9" x2="21" y2="9"/>
         <line x1="9" y1="21" x2="9" y2="9"/>
         <circle cx="15" cy="15" r="1.5"/>
       </svg>
-      <span class="toolbar-label">数据加载</span>
+      <div class="toolbar-text">
+        <span class="toolbar-label">数据加载</span>
+        <span class="toolbar-desc">从云端加载瓦片数据</span>
+      </div>
     </button>
-    <button class="toolbar-btn" title="数据上传" @click="triggerFileUpload" :disabled="anyToolActive || isUploading">
+    <button class="toolbar-btn accent-blue" title="数据上传" @click="triggerFileUpload" :disabled="anyToolActive || isUploading">
       <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
         <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
         <polyline points="17 8 12 3 7 8"/>
         <line x1="12" y1="3" x2="12" y2="15"/>
       </svg>
-      <span class="toolbar-label">{{ isUploading ? '上传中...' : '数据上传' }}</span>
+      <div class="toolbar-text">
+        <span class="toolbar-label">{{ isUploading ? '上传中...' : '数据上传' }}</span>
+        <span class="toolbar-desc">上传本地点云/影像/模型</span>
+      </div>
     </button>
     <input
       ref="fileInputRef"
@@ -82,80 +138,97 @@
       hidden
       :disabled="isUploading"
     />
-    <button class="toolbar-btn" title="图层管理" :disabled="anyToolActive">
+      <!-- ── 分析工具 ── -->
+      <div class="toolbar-card-title">分析工具</div>
+    <button class="toolbar-btn accent-green" title="图层管理" :disabled="anyToolActive">
       <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
         <polygon points="12 2 2 7 12 12 22 7 12 2"/>
         <polyline points="2 17 12 22 22 17"/>
         <polyline points="2 12 12 17 22 12"/>
       </svg>
-      <span class="toolbar-label">图层管理</span>
+      <div class="toolbar-text">
+        <span class="toolbar-label">图层管理</span>
+        <span class="toolbar-desc">查看与管理已加载图层</span>
+      </div>
     </button>
-    <button class="toolbar-btn" title="测量工具" :class="{ active: isMeasuring }" @click="toggleMeasure" :disabled="anyToolActive && !isMeasuring">
+    <button class="toolbar-btn accent-amber" title="测量工具" :class="{ active: isMeasuring }" @click="toggleMeasure" :disabled="anyToolActive && !isMeasuring">
       <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
         <path d="M6 2L2 6l10 10 4-4z"/>
         <path d="M10 6l8 8"/>
         <path d="M2 16l6-6"/>
         <circle cx="14" cy="14" r="8"/>
       </svg>
-      <span class="toolbar-label">{{ isMeasuring ? '测量中...' : '测量工具' }}</span>
+      <div class="toolbar-text">
+        <span class="toolbar-label">{{ isMeasuring ? '测量中...' : '测量工具' }}</span>
+        <span class="toolbar-desc">测量两点间直线距离</span>
+      </div>
     </button>
-    <button class="toolbar-btn" title="裁剪分析" :class="{ active: isDrawingClip }" @click="toggleClipDrawing" :disabled="anyToolActive && !isDrawingClip">
+    <button class="toolbar-btn accent-orange" title="裁剪分析" :class="{ active: isDrawingClip }" @click="toggleClipDrawing" :disabled="anyToolActive && !isDrawingClip">
       <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
         <circle cx="6" cy="6" r="3"/>
         <circle cx="6" cy="6" r="8"/>
         <line x1="8.5" y1="8.5" x2="15" y2="15"/>
       </svg>
-      <span class="toolbar-label">{{ isDrawingClip ? '裁剪中...' : '裁剪分析' }}</span>
+      <div class="toolbar-text">
+        <span class="toolbar-label">{{ isDrawingClip ? '裁剪中...' : '裁剪分析' }}</span>
+        <span class="toolbar-desc">绘制多边形裁剪数据</span>
+      </div>
     </button>
-    <button class="toolbar-btn" title="体积计算" :class="{ active: isVolumeMeasuring }" @click="toggleVolumeMeasure" :disabled="anyToolActive && !isVolumeMeasuring">
+    <button class="toolbar-btn accent-violet" title="体积计算" :class="{ active: isVolumeMeasuring }" @click="toggleVolumeMeasure" :disabled="anyToolActive && !isVolumeMeasuring">
       <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
         <path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/>
         <polyline points="3.27 6.96 12 12.01 20.73 6.96"/>
         <line x1="12" y1="22.08" x2="12" y2="12"/>
       </svg>
-      <span class="toolbar-label">{{ isVolumeMeasuring ? '计算中...' : '体积计算' }}</span>
+      <div class="toolbar-text">
+        <span class="toolbar-label">{{ isVolumeMeasuring ? '计算中...' : '体积计算' }}</span>
+        <span class="toolbar-desc">计算目标堆体体积</span>
+      </div>
     </button>
-    <button class="toolbar-btn" title="属性查询" :disabled="anyToolActive">
+    <button class="toolbar-btn accent-pink" title="属性查询" :disabled="anyToolActive">
       <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
         <circle cx="11" cy="11" r="8"/>
         <line x1="21" y1="21" x2="16.65" y2="16.65"/>
       </svg>
-      <span class="toolbar-label">属性查询</span>
+      <div class="toolbar-text">
+        <span class="toolbar-label">属性查询</span>
+        <span class="toolbar-desc">查询对象属性信息</span>
+      </div>
     </button>
-    <button class="toolbar-btn" title="空间分析" :disabled="anyToolActive">
+    <button class="toolbar-btn accent-teal" title="空间分析" :disabled="anyToolActive">
       <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
         <path d="M3 3h18v18H3z"/>
         <path d="M3 9h18"/>
         <path d="M9 3v18"/>
       </svg>
-      <span class="toolbar-label">空间分析</span>
+      <div class="toolbar-text">
+        <span class="toolbar-label">空间分析</span>
+        <span class="toolbar-desc">空间分析工具集合</span>
+      </div>
     </button>
-    <span class="toolbar-divider"></span>
-    <button class="toolbar-btn" title="定位" :disabled="anyToolActive">
-      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-        <circle cx="12" cy="12" r="10"/>
-        <circle cx="12" cy="12" r="3"/>
-        <line x1="12" y1="2" x2="12" y2="5"/>
-        <line x1="12" y1="19" x2="12" y2="22"/>
-        <line x1="2" y1="12" x2="5" y2="12"/>
-        <line x1="19" y1="12" x2="22" y2="12"/>
-      </svg>
-      <span class="toolbar-label">定位</span>
-    </button>
-    <button class="toolbar-btn" title="截图" :disabled="anyToolActive">
-      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-        <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/>
-        <circle cx="12" cy="13" r="4"/>
-      </svg>
-      <span class="toolbar-label">截图</span>
-    </button>
-    <button class="toolbar-btn" title="设置" :class="{ active: settingsPanelVisible }" @click="settingsPanelVisible = !settingsPanelVisible" :disabled="anyToolActive">
+      <!-- ── 系统 ── -->
+      <div class="toolbar-card-title">系统设置</div>
+    <button class="toolbar-btn accent-indigo" title="设置" :class="{ active: settingsPanelVisible }" @click="settingsPanelVisible = !settingsPanelVisible" :disabled="anyToolActive">
       <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
         <circle cx="12" cy="12" r="3"/>
         <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/>
       </svg>
-      <span class="toolbar-label">设置</span>
+      <div class="toolbar-text">
+        <span class="toolbar-label">设置</span>
+        <span class="toolbar-desc">瓦片精度等参数设置</span>
+      </div>
     </button>
+    <button class="toolbar-btn accent-mint" title="切换显示模式" :class="{ active: isDataMode, switching: modeTransitioning }" @click="toggleDataMode" :disabled="anyToolActive">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/>
+        <circle cx="12" cy="12" r="3"/>
+      </svg>
+      <div class="toolbar-text">
+        <span class="toolbar-label">显示模式</span>
+        <span class="toolbar-desc">{{ isDataMode ? '当前：局部模式' : '当前：全局模式' }}</span>
+      </div>
+    </button>
+    </div>
   </div>
 
   <!-- ── 数据加载弹出面板 ── -->
@@ -228,6 +301,36 @@
         <button class="settings-panel-apply-btn" @click="applyEnuOrigin">应用原点</button>
       </div>
     </div>
+    <div class="settings-panel-section">
+      <div class="settings-panel-subtitle">地形设置</div>
+      <div class="settings-panel-enu">
+        <div class="settings-panel-enu-row">
+          <label class="settings-panel-enu-label">全球地形</label>
+          <button
+            class="settings-panel-toggle"
+            :class="{ on: terrainEnabled }"
+            @click="toggleTerrain"
+          >
+            <span class="settings-panel-toggle-track">
+              <span class="settings-panel-toggle-thumb"></span>
+            </span>
+            <span class="settings-panel-toggle-text">{{ terrainEnabled ? '开' : '关' }}</span>
+          </button>
+        </div>
+        <div class="settings-panel-hint">开启后显示全球真实地形起伏，关闭后使用平坦底图</div>
+      </div>
+    </div>
+    <div class="settings-panel-section">
+      <div class="settings-panel-subtitle">瓦片显示精度</div>
+      <div class="settings-panel-enu">
+        <div class="settings-panel-enu-row">
+          <label class="settings-panel-enu-label">ScreenSpaceError</label>
+          <input class="settings-panel-enu-input" v-model.number="mssInput" type="number" step="1" min="1" placeholder="16" />
+        </div>
+        <div class="settings-panel-hint">数值越小瓦片越细致，值越大越省性能</div>
+        <button class="settings-panel-apply-btn" @click="applyMaxScreenSpaceError">应用精度</button>
+      </div>
+    </div>
   </div>
 
   <!-- ── 体积计算面板 ── -->
@@ -270,6 +373,75 @@ import LogBar from './components/LogBar.vue'
 
 const cesiumContainer = ref(null)
 const logs = ref([])
+
+// ── 左上角：日期时间与天气 ──
+const now = ref(new Date())
+const weatherInfo = ref(null)
+let clockTimer = null
+
+// ── 性能监控 ──
+const perfStats = ref({
+  fps: 0,
+  frameMs: '0.0',
+  tilesLoaded: 0,
+  tilesVisible: 0,
+  memoryMB: '0.0',
+  points: 0
+})
+let perfFrameCount = 0
+let perfAccumMs = 0
+let perfLastSample = 0
+let perfLastFrame = 0
+
+/** 每帧累加统计，每 1 秒输出一次性能指标（挂在 postRender 上） */
+function updatePerfEachFrame() {
+  if (!viewer) return
+  const nowMs = performance.now()
+  const delta = perfLastFrame ? nowMs - perfLastFrame : 0
+  perfLastFrame = nowMs
+  perfFrameCount++
+  perfAccumMs += delta
+
+  const elapsed = nowMs - perfLastSample
+  if (elapsed < 1000) return
+
+  const fps = Math.round((perfFrameCount * 1000) / Math.max(perfAccumMs, 1))
+  const frameMs = (perfAccumMs / Math.max(perfFrameCount, 1)).toFixed(1)
+
+  // 汇总所有已加载 3D Tiles 的瓦片数与内存占用
+  // 注意：tileset.tilesLoaded 是布尔值（是否全部加载完成），瓦片数量要从 tileset.statistics 读取
+  let tilesLoaded = 0
+  let tilesVisible = 0
+  let memory = 0
+  for (const ts of tilesets.value) {
+    const p = ts.primitive
+    if (!p) continue
+    const stats = p.statistics
+    if (stats) {
+      if (typeof stats.numberOfLoadedTilesTotal === 'number') tilesLoaded += stats.numberOfLoadedTilesTotal
+      if (typeof stats.selected === 'number') tilesVisible += stats.selected
+    }
+    if (typeof p.totalMemoryUsageInBytes === 'number') memory += p.totalMemoryUsageInBytes
+  }
+
+  // 点云渲染点数（文本点云 / LAS / PCD）
+  const points = [pointCloudPrimitive, lasPrimitive, pcdPrimitive].reduce(
+    (sum, c) => sum + (c ? c.length : 0),
+    0
+  )
+
+  perfStats.value = {
+    fps,
+    frameMs,
+    tilesLoaded,
+    tilesVisible,
+    memoryMB: (memory / (1024 * 1024)).toFixed(1),
+    points
+  }
+  perfFrameCount = 0
+  perfAccumMs = 0
+  perfLastSample = nowMs
+}
 
 let viewer = null
 let worldTerrain = null
@@ -422,6 +594,25 @@ watch(() => enuLon.value, (v) => { enuInputLon.value = v })
 watch(() => enuLat.value, (v) => { enuInputLat.value = v })
 watch(() => enuHeight.value, (v) => { enuInputHeight.value = v })
 
+// ── 瓦片显示精度设置（maximumScreenSpaceError） ──
+const maxScreenSpaceError = ref(16)
+const mssInput = ref(maxScreenSpaceError.value)
+
+function applyMaxScreenSpaceError() {
+  const v = parseInt(mssInput.value, 10)
+  if (!Number.isFinite(v) || v < 1) {
+    mssInput.value = maxScreenSpaceError.value
+    return
+  }
+  maxScreenSpaceError.value = v
+  // 应用到已加载的所有 3D Tiles
+  for (const ts of tilesets.value) {
+    if (ts.primitive) ts.primitive.maximumScreenSpaceError = v
+  }
+  viewer?.scene?.requestRender?.()
+  log(`瓦片显示精度已更新: ScreenSpaceError = ${v}`, 'success')
+}
+
 function applyEnuOrigin() {
   const lon = parseFloat(enuInputLon.value)
   const lat = parseFloat(enuInputLat.value)
@@ -491,6 +682,17 @@ function applyTilesetPointSize(ts) {
   }
 }
 
+// 各图层类型对应的标识颜色（用于图层勾选框的勾）
+const LAYER_TYPE_COLORS = {
+  'point-cloud': '#00757F',
+  las: '#2E7D32',
+  pcd: '#C05621',
+  dem: '#B8860B',
+  tileset: '#7B5CD6',
+  'clip-out': '#D64545',
+  'clip-in': '#D64545'
+}
+
 const layers = computed(() => {
   const all = []
   if (pointCloudLoaded.value) {
@@ -499,6 +701,7 @@ const layers = computed(() => {
       id: 'point-cloud',
       name: '点云',
       type: 'pointcloud',
+      color: LAYER_TYPE_COLORS['point-cloud'],
       visible: pointCloudVisible.value,
       detail: `${formatCount(pointCount.value)} 点`,
       indent: false,
@@ -518,6 +721,7 @@ const layers = computed(() => {
       id: 'las',
       name: 'LAS',
       type: 'pointcloud',
+      color: LAYER_TYPE_COLORS.las,
       visible: lasVisible.value,
       detail: `${formatCount(lasCount.value)} 点`,
       indent: false,
@@ -537,6 +741,7 @@ const layers = computed(() => {
       id: 'pcd',
       name: 'PCD',
       type: 'pointcloud',
+      color: LAYER_TYPE_COLORS.pcd,
       visible: pcdVisible.value,
       detail: `${formatCount(pcdCount.value)} 点`,
       indent: false,
@@ -555,6 +760,7 @@ const layers = computed(() => {
       id: 'dem',
       name: 'DEM',
       type: 'dem',
+      color: LAYER_TYPE_COLORS.dem,
       visible: demVisible.value,
       detail: demGrid.value,
       indent: false,
@@ -572,6 +778,7 @@ const layers = computed(() => {
       id: `tileset-${ts.assetId}`,
       name: ts.name,
       type: 'tileset',
+      color: LAYER_TYPE_COLORS.tileset,
       visible: ts.visible,
       detail: `Asset ${ts.assetId}`,
       indent: false,
@@ -591,6 +798,7 @@ const layers = computed(() => {
       id: `clip-${cr.id}-out`,
       name: `├ ${cr.name} [segmented]`,
       type: 'clip-out',
+      color: LAYER_TYPE_COLORS['clip-out'],
       visible: cr.enabled && !cr.inverse,
       detail: '保留外部',
       indent: true,
@@ -607,6 +815,7 @@ const layers = computed(() => {
       id: `clip-${cr.id}-in`,
       name: `├ ${cr.name} [remaining]`,
       type: 'clip-in',
+      color: LAYER_TYPE_COLORS['clip-in'],
       visible: cr.enabled && cr.inverse,
       detail: '保留内部',
       indent: true,
@@ -830,6 +1039,62 @@ function updateEnuOrigin(lon, lat, height) {
   log('已加载的数据需要重新加载才能使用新原点', 'warn')
 }
 
+// ── 日期时间与天气 ──
+const dateText = computed(() => {
+  const d = now.value
+  const weeks = ['星期日', '星期一', '星期二', '星期三', '星期四', '星期五', '星期六']
+  return `${d.getFullYear()}年${d.getMonth() + 1}月${d.getDate()}日 ${weeks[d.getDay()]}`
+})
+const timeText = computed(() => {
+  const d = now.value
+  const pad = (n) => String(n).padStart(2, '0')
+  return `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`
+})
+
+/** WMO weathercode → 天气描述 */
+function weatherDesc(code) {
+  if (code === 0) return '晴'
+  if (code === 1) return '基本晴朗'
+  if (code === 2) return '多云'
+  if (code === 3) return '阴'
+  if (code === 45 || code === 48) return '雾'
+  if (code >= 51 && code <= 57) return '毛毛雨'
+  if (code >= 61 && code <= 67) return '雨'
+  if (code >= 71 && code <= 77) return '雪'
+  if (code >= 80 && code <= 82) return '阵雨'
+  if (code >= 85 && code <= 86) return '阵雪'
+  if (code >= 95) return '雷暴'
+  return '--'
+}
+
+/** WMO weathercode → 图标类型 */
+function weatherIconTypeOf(code) {
+  if (code === 0 || code === 1) return 'sun'
+  if (code === 2 || code === 3) return 'cloud'
+  if (code === 45 || code === 48) return 'fog'
+  if ((code >= 51 && code <= 57) || (code >= 61 && code <= 67) || (code >= 80 && code <= 82)) return 'rain'
+  if ((code >= 71 && code <= 77) || (code >= 85 && code <= 86)) return 'snow'
+  if (code >= 95) return 'thunder'
+  return 'cloud'
+}
+
+const weatherIconType = computed(() => weatherIconTypeOf(weatherInfo.value?.weathercode))
+const weatherLabel = computed(() => weatherDesc(weatherInfo.value?.weathercode))
+const weatherTemp = computed(() => (weatherInfo.value ? `${Math.round(weatherInfo.value.temperature)}°C` : '--'))
+
+/** 获取北京（ENU 原点）实时天气（Open-Meteo，无需 Key） */
+async function fetchWeather() {
+  try {
+    const resp = await fetch('https://api.open-meteo.com/v1/forecast?latitude=39.908&longitude=116.397&current_weather=true')
+    if (!resp.ok) throw new Error(`weather request failed: ${resp.status}`)
+    const data = await resp.json()
+    weatherInfo.value = data.current_weather || null
+  } catch (e) {
+    console.warn('获取天气失败', e)
+    weatherInfo.value = null
+  }
+}
+
 onMounted(async () => {
   Cesium.Ion.defaultAccessToken = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJqdGkiOiI3YWNmNjhlNy0xZDM4LTQ1MWEtYjM5Yi0wYzEzN2JkOTllZjUiLCJpZCI6NDM2MDI2LCJzdWIiOiJTdXJpZWxfTGFwbGFjZSIsImlzcyI6Imh0dHBzOi8vYXBpLmNlc2l1bS5jb20iLCJhdWQiOiJVbnRpdGxlZCIsImlhdCI6MTc3OTY4NzQwOX0.MR3cqvkLLW1qv3n8oYP75divjKjjOdO8gN1H9OpUXvk'
 
@@ -872,6 +1137,8 @@ onMounted(async () => {
 
   // 每帧按当前数据的半径自适应滚轮缩放速度
   viewer.scene.postRender.addEventListener(updateWheelZoomEachFrame)
+  // 每帧统计性能指标（FPS / 瓦片 / 内存 / 点数）
+  viewer.scene.postRender.addEventListener(updatePerfEachFrame)
 
   enuOrigin = Cesium.Cartesian3.fromDegrees(enuLon.value, enuLat.value, enuHeight.value)
   enuMatrix = Cesium.Transforms.eastNorthUpToFixedFrame(enuOrigin)
@@ -891,6 +1158,10 @@ onMounted(async () => {
   log('局部坐标 (x, y, z) = 东, 北, 高（米）', 'info')
 
   await listIonAssets()
+
+  // ── 日期时间与天气 ──
+  clockTimer = setInterval(() => { now.value = new Date() }, 1000)
+  fetchWeather()
 
   // ── 初始化 3D 场景拾取 ──
   pickHandler = new Cesium.ScreenSpaceEventHandler(viewer.scene.canvas)
@@ -955,9 +1226,14 @@ onMounted(async () => {
 })
 
 onUnmounted(() => {
+  if (clockTimer) {
+    clearInterval(clockTimer)
+    clockTimer = null
+  }
   disposeMiddleOrbit()
   if (viewer?.scene?.postRender) {
     viewer.scene.postRender.removeEventListener(updateWheelZoomEachFrame)
+    viewer.scene.postRender.removeEventListener(updatePerfEachFrame)
   }
   if (clipDrawHandler) {
     clipDrawHandler.destroy()
@@ -1850,7 +2126,8 @@ async function loadTileset(assetId, assetName) {
       log('设置 pointCloudShading 失败（可能非点云 tileset）', 'warn')
     }
 
-    tileset.maximumScreenSpaceError = 64
+    // maximumScreenSpaceError 越小瓦片加载层级越细、画面越细致（值越大越省性能），可在设置面板调整
+    tileset.maximumScreenSpaceError = maxScreenSpaceError.value
 
     const tsName = assetName || `Asset ${assetId}`
     tilesets.value.push({
@@ -1916,8 +2193,8 @@ function collectDataSpheres() {
 /**
  * 每帧按"当前数据"的半径自适应滚轮缩放速度。
  * 优先使用当前选中图层的包围球；未选中时取相机最近的数据。
- * 令 zoomFactor ≈ 半径 / 相机到数据中心距离，
- * 使一格滚轮移动量 ≈ 数据半径的 10%，不同大小的数据缩放手感一致。
+ * 令 zoomFactor ≈ 半径 / 相机到数据中心距离 × 1.5，
+ * 使一格滚轮移动量 ≈ 数据半径的 15%，不同大小的数据缩放手感一致。
  */
 function updateWheelZoomEachFrame() {
   if (!viewer) return
@@ -1942,8 +2219,8 @@ function updateWheelZoomEachFrame() {
   }
   if (best) {
     controller.zoomFactor = Math.min(
-      Math.max(best.radius / Math.max(bestDist, best.radius), 0.2),
-      2.0
+      Math.max((best.radius / Math.max(bestDist, best.radius)) * 1.5, 0.2),
+      3.0
     )
   }
 }
@@ -2477,8 +2754,8 @@ function addMeasurePoint(cartesian) {
     },
     label: {
       text: `P${pts.length}`,
-      font: '12px sans-serif',
-      fillColor: Cesium.Color.WHITE,
+      font: 'bold 13px sans-serif',
+      fillColor: Cesium.Color.fromCssColorString('#FF4D4F'),
       backgroundColor: new Cesium.Color(0, 0, 0, 0.6),
       backgroundPadding: new Cesium.Cartesian2(4, 4),
       pixelOffset: new Cesium.Cartesian2(0, -20),
@@ -2495,8 +2772,8 @@ function addMeasurePoint(cartesian) {
     const lineEntity = viewer.entities.add({
       polyline: {
         positions: [prev, curr],
-        width: 2,
-        material: Cesium.Color.YELLOW,
+        width: 3,
+        material: Cesium.Color.fromCssColorString('#FF4D4F'),
         clampToGround: false
       }
     })
@@ -2514,8 +2791,8 @@ function addMeasurePoint(cartesian) {
       position: mid,
       label: {
         text: distText,
-        font: '13px sans-serif',
-        fillColor: Cesium.Color.YELLOW,
+        font: 'bold 14px sans-serif',
+        fillColor: Cesium.Color.fromCssColorString('#FF4D4F'),
         backgroundColor: new Cesium.Color(0, 0, 0, 0.7),
         backgroundPadding: new Cesium.Cartesian2(6, 4),
         pixelOffset: new Cesium.Cartesian2(0, 0),
@@ -2791,6 +3068,89 @@ watch(volumeBaseHeight, () => {
   z-index: 0;
 }
 
+/* ── 顶部渐黑遮罩（从渐隐线高度向上渐黑） ── */
+.top-fade {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 200px;
+  background: linear-gradient(180deg, rgba(0, 0, 0, 0.72) 0%, rgba(0, 0, 0, 0) 100%);
+  pointer-events: none;
+  z-index: 100;
+}
+
+/* ── 右上角：日期时间与天气 HUD ── */
+.datetime-weather {
+  position: fixed;
+  top: 16px;
+  right: 16px;
+  z-index: 200;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 10px 18px;
+  background: rgba(7, 26, 58, 0.72);
+  backdrop-filter: blur(16px) saturate(1.4);
+  -webkit-backdrop-filter: blur(16px) saturate(1.4);
+  border: 1px solid rgba(0, 229, 255, 0.16);
+  border-radius: 14px;
+  box-shadow: 0 8px 40px rgba(0, 0, 0, 0.5), 0 0 20px rgba(0, 229, 255, 0.08), inset 0 1px 0 rgba(255, 255, 255, 0.05);
+}
+.dw-left { display: flex; flex-direction: column; }
+.dw-time {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 26px;
+  font-weight: 700;
+  line-height: 1.1;
+  letter-spacing: 0.04em;
+  color: #00E5FF;
+  text-shadow: 0 0 12px rgba(0, 229, 255, 0.5);
+}
+.dw-date {
+  font-family: 'Inter', 'PingFang SC', 'Microsoft YaHei', sans-serif;
+  font-size: 12px;
+  letter-spacing: 0.04em;
+  color: #B7E3F2;
+  margin-top: 3px;
+}
+.dw-divider {
+  width: 1px;
+  height: 44px;
+  background: linear-gradient(180deg, transparent, rgba(0, 229, 255, 0.4), transparent);
+}
+.dw-right { display: flex; flex-direction: column; align-items: center; gap: 1px; }
+.dw-location {
+  font-family: 'Inter', 'PingFang SC', 'Microsoft YaHei', sans-serif;
+  font-size: 10px;
+  letter-spacing: 0.2em;
+  color: #00E5FF;
+  opacity: 0.85;
+}
+.dw-weather-line { display: flex; align-items: center; gap: 6px; }
+.dw-icon {
+  width: 24px;
+  height: 24px;
+  color: #B7E3F2;
+  filter: drop-shadow(0 0 4px rgba(0, 229, 255, 0.35));
+}
+.dw-icon.icon-sun { color: #F5C242; filter: drop-shadow(0 0 6px rgba(245, 194, 66, 0.5)); }
+.dw-icon.icon-rain { color: #4DC9FF; }
+.dw-icon.icon-snow { color: #E6FBFF; }
+.dw-icon.icon-thunder { color: #F9735C; }
+.dw-temp {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 18px;
+  font-weight: 600;
+  line-height: 1.1;
+  color: #E6FBFF;
+}
+.dw-weather {
+  font-family: 'Inter', 'PingFang SC', 'Microsoft YaHei', sans-serif;
+  font-size: 11px;
+  color: #B7E3F2;
+}
+
 /* ── Cesium widget overrides ── */
 .cesium-viewer-bottom {
   display: none !important;
@@ -2806,7 +3166,7 @@ watch(volumeBaseHeight, () => {
 
 .cesium-viewer,
 .cesium-widget {
-  background: #0B0D14;
+  background: #060D22;
 }
 
 /* ── Scrollbar ── */
@@ -2817,14 +3177,14 @@ watch(volumeBaseHeight, () => {
   background: transparent;
 }
 ::-webkit-scrollbar-thumb {
-  background: rgba(108, 142, 239, 0.25);
+  background: rgba(0, 229, 255, 0.3);
   border-radius: 2px;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(108, 142, 239, 0.4);
+  background: rgba(0, 229, 255, 0.45);
 }
 
-/* ── 顶部标题 ── */
+/* ── 顶部居中标题（科技感 HUD：半透明深蓝矩形框） ── */
 .app-header {
   position: fixed;
   top: 16px;
@@ -2833,38 +3193,67 @@ watch(volumeBaseHeight, () => {
   z-index: 200;
   display: flex;
   align-items: center;
+  justify-content: center;
   gap: 12px;
-  padding: 12px 28px;
-  background: rgba(11, 13, 20, 0.85);
-  backdrop-filter: blur(24px) saturate(1.4);
-  -webkit-backdrop-filter: blur(24px) saturate(1.4);
-  border: 1px solid rgba(232, 237, 245, 0.08);
-  border-radius: 14px;
-  box-shadow: 0 8px 40px rgba(0, 0, 0, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.04);
+  padding: 12px 44px;
+  /* 半透明深蓝矩形标题框 */
+  background: rgba(7, 26, 58, 0.6);
+  backdrop-filter: blur(14px) saturate(1.4);
+  -webkit-backdrop-filter: blur(14px) saturate(1.4);
+  border: 1px solid rgba(0, 229, 255, 0.5);
+  border-radius: 6px;
+  box-shadow:
+    0 0 18px rgba(0, 220, 255, 0.35),
+    inset 0 1px 0 rgba(255, 255, 255, 0.06);
   transition: all 0.3s ease;
 }
 .app-header:hover {
-  border-color: rgba(108, 142, 239, 0.25);
-  box-shadow: 0 8px 40px rgba(0, 0, 0, 0.5), 0 0 20px rgba(108, 142, 239, 0.08);
+  border-color: rgba(0, 229, 255, 0.7);
+  box-shadow:
+    0 0 28px rgba(0, 220, 255, 0.5),
+    inset 0 1px 0 rgba(255, 255, 255, 0.08);
 }
 .header-icon {
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 36px;
-  height: 36px;
-  background: linear-gradient(135deg, rgba(108, 142, 239, 0.2), rgba(56, 217, 169, 0.15));
-  border-radius: 10px;
-  color: #6C8EEF;
+  width: 32px;
+  height: 32px;
+  background: rgba(0, 229, 255, 0.12);
+  border: 1px solid rgba(0, 229, 255, 0.35);
+  border-radius: 6px;
+  color: #00E5FF;
+  filter: drop-shadow(0 0 8px rgba(0, 229, 255, 0.5));
 }
 .header-title {
-  font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+  font-family: 'Inter', 'Helvetica Neue', -apple-system, BlinkMacSystemFont, Arial, sans-serif;
   font-weight: 700;
-  font-size: 18px;
-  letter-spacing: 0.02em;
-  color: #E8EDF5;
+  font-size: 20px;
+  letter-spacing: 0.08em;
+  color: #FFFFFF;
   margin: 0;
   white-space: nowrap;
+  /* 青蓝色微弱发光 */
+  text-shadow: 0 0 14px rgba(0, 229, 255, 0.55);
+}
+/* 标题两侧渐隐横线 */
+.h-line {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 500px;
+  height: 2px;
+  pointer-events: none;
+}
+.h-line.left {
+  right: calc(100% + 10px);
+  background: linear-gradient(90deg, rgba(0, 229, 255, 0) 0%, rgba(0, 229, 255, 0.55) 100%);
+  box-shadow: 0 0 8px rgba(0, 229, 255, 0.35);
+}
+.h-line.right {
+  left: calc(100% + 10px);
+  background: linear-gradient(90deg, rgba(0, 229, 255, 0.55) 0%, rgba(0, 229, 255, 0) 100%);
+  box-shadow: 0 0 8px rgba(0, 229, 255, 0.35);
 }
 
 /* ── 右侧工具栏 ── */
@@ -2876,96 +3265,174 @@ watch(volumeBaseHeight, () => {
   z-index: 200;
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  padding: 10px 8px;
-  background: rgba(11, 13, 20, 0.85);
-  backdrop-filter: blur(24px) saturate(1.4);
-  -webkit-backdrop-filter: blur(24px) saturate(1.4);
-  border: 1px solid rgba(232, 237, 245, 0.08);
+  width: 260px;
+  padding: 0;
+  max-height: calc(100vh - 80px);
+  overflow-y: auto;
+  /* 隐藏滚动条：避免其占用右侧 padding 导致左右边距不对称（仍可滚轮滚动） */
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+  background: rgba(7, 26, 58, 0.72);
+  backdrop-filter: blur(16px) saturate(1.4);
+  -webkit-backdrop-filter: blur(16px) saturate(1.4);
+  border: 1px solid rgba(0, 229, 255, 0.16);
   border-radius: 14px;
-  box-shadow: 0 8px 40px rgba(0, 0, 0, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.04);
+  box-shadow: 0 8px 40px rgba(0, 0, 0, 0.5), 0 0 20px rgba(0, 229, 255, 0.06), inset 0 1px 0 rgba(255, 255, 255, 0.05);
 }
-.toolbar-btn {
-  min-width: 96px;
-  height: 36px;
-  display: flex;
-  align-items: center;
+/* Webkit/Chromium 内核隐藏滚动条 */
+.side-toolbar::-webkit-scrollbar {
+  display: none;
+}
+/* 工具栏顶部整条标题栏：平台功能 */
+.toolbar-header {
+  width: 100%;
+  padding: 15px 0 14px;
+  text-align: center;
+  background: linear-gradient(180deg, rgba(34, 82, 122, 0.9) 0%, rgba(20, 58, 88, 0.95) 60%, rgba(12, 38, 64, 0.85) 100%);
+  border-bottom: 1px solid rgba(0, 229, 255, 0.3);
+  box-shadow: 0 2px 14px rgba(0, 229, 255, 0.1), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+}
+.toolbar-header-title {
+  font-family: 'Inter', 'PingFang SC', 'Microsoft YaHei', sans-serif;
+  font-size: 16px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  color: #00E5FF;
+  text-shadow: 0 0 10px rgba(0, 229, 255, 0.6);
+  white-space: nowrap;
+}
+.toolbar-header-title::after {
+  content: '';
+  display: block;
+  width: 40px;
+  height: 1px;
+  margin: 6px auto 0;
+  background: linear-gradient(90deg, transparent, rgba(0, 229, 255, 0.8), transparent);
+  box-shadow: 0 0 6px rgba(0, 229, 255, 0.6);
+}
+.toolbar-body {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
   gap: 8px;
-  padding: 0 12px;
-  background: transparent;
-  border: none;
+  padding: 12px 10px 16px;
+}
+/* 大功能分组标题：居中、近白色，横跨两栏，无底色无发光 */
+.toolbar-card-title {
+  font-family: 'Inter', 'PingFang SC', 'Microsoft YaHei', sans-serif;
+  font-weight: 700;
+  font-size: 13px;
+  letter-spacing: 0.06em;
+  text-align: center;
+  color: #E6FBFF;
+  padding: 4px 2px 8px;
+  grid-column: 1 / -1;
+  border-bottom: 1px solid rgba(0, 229, 255, 0.18);
+  margin-bottom: 2px;
+}
+/* 功能组件：两栏瓦片式按钮，自带底色，文字更亮 */
+.toolbar-btn {
+  --accent: #00E5FF;
+  width: 100%;
+  min-height: 64px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  padding: 8px 6px;
+  background: rgba(16, 44, 92, 0.6);
+  border: 1px solid rgba(0, 229, 255, 0.16);
   border-radius: 10px;
-  color: #7A8499;
+  color: #E6FBFF;
   cursor: pointer;
   transition: all 0.2s ease;
   position: relative;
-  justify-content: flex-start;
+  text-align: center;
+}
+/* 不同工具各自独立的跳色（图标、左侧竖条、hover/active 均跟随） */
+.toolbar-btn.accent-blue   { --accent: #4DA6FF; }
+.toolbar-btn.accent-green  { --accent: #3EDC97; }
+.toolbar-btn.accent-amber  { --accent: #F5C242; }
+.toolbar-btn.accent-orange { --accent: #FF8A4D; }
+.toolbar-btn.accent-violet { --accent: #B57BFF; }
+.toolbar-btn.accent-pink   { --accent: #FF6B9D; }
+.toolbar-btn.accent-teal   { --accent: #00D9C0; }
+.toolbar-btn.accent-indigo { --accent: #9AA7FF; }
+.toolbar-btn.accent-mint   { --accent: #5EEAD4; }
+/* 左侧竖向跳色条 */
+.toolbar-btn::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 10px;
+  bottom: 10px;
+  width: 3px;
+  border-radius: 0 3px 3px 0;
+  background: var(--accent);
+  box-shadow: 0 0 8px var(--accent);
+  transition: opacity 0.2s ease;
 }
 .toolbar-btn:hover {
-  color: #E8EDF5;
-  background: rgba(108, 142, 239, 0.12);
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  border-color: color-mix(in srgb, var(--accent) 45%, transparent);
+  box-shadow: 0 0 14px color-mix(in srgb, var(--accent) 25%, transparent);
 }
 .toolbar-btn.active {
-  color: var(--accent-teal, #38D9A9);
-  background: rgba(56, 217, 169, 0.12);
-  box-shadow: inset 0 0 0 1px rgba(56, 217, 169, 0.25);
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 20%, transparent);
+  border-color: color-mix(in srgb, var(--accent) 55%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 30%, transparent), 0 0 16px color-mix(in srgb, var(--accent) 30%, transparent);
 }
 .toolbar-btn:disabled {
-  opacity: 0.5;
+  opacity: 0.45;
   cursor: not-allowed;
 }
 .toolbar-btn:disabled:hover {
-  color: #7A8499;
-  background: transparent;
+  background: rgba(16, 44, 92, 0.6);
+  border-color: rgba(0, 229, 255, 0.16);
+  box-shadow: none;
+}
+.toolbar-btn svg {
+  width: 20px;
+  height: 20px;
+  flex-shrink: 0;
+  color: var(--accent);
+  filter: drop-shadow(0 0 4px color-mix(in srgb, var(--accent) 50%, transparent));
+}
+.toolbar-text {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  width: 100%;
+  min-width: 0;
 }
 .toolbar-label {
-  font-family: 'Inter', sans-serif;
+  font-family: 'Inter', 'PingFang SC', 'Microsoft YaHei', sans-serif;
   font-size: 12px;
-  font-weight: 500;
+  font-weight: 600;
   letter-spacing: 0.02em;
+  color: #E6FBFF;
   white-space: nowrap;
 }
-.toolbar-divider {
-  width: calc(100% - 16px);
-  height: 1px;
-  background: rgba(232, 237, 245, 0.08);
-  margin: 2px auto;
+.toolbar-desc {
+  font-family: 'Inter', 'PingFang SC', 'Microsoft YaHei', sans-serif;
+  font-size: 9px;
+  line-height: 1.4;
+  letter-spacing: 0.02em;
+  color: #9AA9BD;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* hover/active 时略提亮，但仍低于主标题亮度，保持主次层级 */
+.toolbar-btn:hover .toolbar-desc,
+.toolbar-btn.active .toolbar-desc {
+  color: #C7D4E3;
 }
 
-/* ── 右上角：显示模式切换按钮 ── */
-.mode-switch-btn {
-  position: fixed;
-  top: 16px;
-  right: 16px;
-  z-index: 260;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 9px 16px;
-  background: rgba(11, 13, 20, 0.85);
-  backdrop-filter: blur(24px) saturate(1.4);
-  -webkit-backdrop-filter: blur(24px) saturate(1.4);
-  border: 1px solid rgba(232, 237, 245, 0.08);
-  border-radius: 10px;
-  color: #7A8499;
-  font-family: 'Inter', sans-serif;
-  font-size: 12px;
-  font-weight: 500;
-  letter-spacing: 0.02em;
-  cursor: pointer;
-  transition: all 0.2s ease;
-  box-shadow: 0 8px 40px rgba(0, 0, 0, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.04);
-}
-.mode-switch-btn:hover {
-  color: #E8EDF5;
-  background: rgba(108, 142, 239, 0.12);
-}
-.mode-switch-btn.active {
-  color: var(--accent-teal, #38D9A9);
-  background: rgba(56, 217, 169, 0.12);
-  box-shadow: inset 0 0 0 1px rgba(56, 217, 169, 0.25);
-}
-.mode-switch-btn.switching svg {
+/* ── 模式切换：过渡时图标脉冲动画 ── */
+.toolbar-btn.switching svg {
   animation: modeBtnPulse 0.45s ease;
 }
 @keyframes modeBtnPulse {
@@ -2974,7 +3441,7 @@ watch(volumeBaseHeight, () => {
   100% { transform: scale(1); }
 }
 
-/* ── 模式切换过渡遮罩（从按钮处扩散的圆环） ── */
+/* ── 模式切换过渡遮罩（从工具栏处扩散的圆环） ── */
 .mode-transition {
   position: fixed;
   top: 0;
@@ -2987,10 +3454,10 @@ watch(volumeBaseHeight, () => {
   animation: modeIris 0.8s cubic-bezier(0.7, 0, 0.3, 1) forwards;
 }
 @keyframes modeIris {
-  0%   { clip-path: circle(0% at calc(100% - 64px) 38px); }
-  50%  { clip-path: circle(130% at calc(100% - 64px) 38px); }
-  75%  { clip-path: circle(130% at calc(100% - 64px) 38px); }
-  100% { clip-path: circle(0% at calc(100% - 64px) 38px); }
+  0%   { clip-path: circle(0% at calc(100% - 120px) 50%); }
+  50%  { clip-path: circle(130% at calc(100% - 120px) 50%); }
+  75%  { clip-path: circle(130% at calc(100% - 120px) 50%); }
+  100% { clip-path: circle(0% at calc(100% - 120px) 50%); }
 }
 
 /* ── 数据加载弹出面板 ── */
@@ -3006,31 +3473,31 @@ watch(volumeBaseHeight, () => {
   flex-direction: column;
   gap: 8px;
   padding: 14px;
-  background: rgba(11, 13, 20, 0.92);
-  backdrop-filter: blur(24px) saturate(1.4);
-  -webkit-backdrop-filter: blur(24px) saturate(1.4);
-  border: 1px solid rgba(232, 237, 245, 0.1);
+  background: rgba(7, 26, 58, 0.78);
+  backdrop-filter: blur(16px) saturate(1.4);
+  -webkit-backdrop-filter: blur(16px) saturate(1.4);
+  border: 1px solid rgba(0, 229, 255, 0.16);
   border-radius: 14px;
-  box-shadow: 0 8px 40px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.04);
+  box-shadow: 0 8px 40px rgba(0, 0, 0, 0.55), 0 0 20px rgba(0, 229, 255, 0.08), inset 0 1px 0 rgba(255, 255, 255, 0.05);
 }
 .asset-panel-header {
   display: flex;
   align-items: center;
   justify-content: space-between;
   padding-bottom: 10px;
-  border-bottom: 1px solid rgba(232, 237, 245, 0.08);
+  border-bottom: 1px solid rgba(0, 229, 255, 0.12);
 }
 .asset-panel-title {
   font-family: 'Inter', sans-serif;
   font-weight: 600;
   font-size: 13px;
   letter-spacing: 0.03em;
-  color: #E8EDF5;
+  color: #E6FBFF;
 }
 .asset-panel-close {
   background: none;
   border: none;
-  color: #7A8499;
+  color: #B7E3F2;
   font-size: 14px;
   cursor: pointer;
   padding: 2px 6px;
@@ -3038,14 +3505,14 @@ watch(volumeBaseHeight, () => {
   transition: all 0.2s;
 }
 .asset-panel-close:hover {
-  color: #E8EDF5;
-  background: rgba(108, 142, 239, 0.12);
+  color: #E6FBFF;
+  background: rgba(0, 229, 255, 0.1);
 }
 .asset-refresh-btn {
   padding: 8px 14px;
-  background: rgba(108, 142, 239, 0.1);
-  color: #E8EDF5;
-  border: 1px solid rgba(108, 142, 239, 0.25);
+  background: rgba(0, 229, 255, 0.08);
+  color: #E6FBFF;
+  border: 1px solid rgba(0, 229, 255, 0.3);
   border-radius: 10px;
   cursor: pointer;
   font-family: 'Inter', sans-serif;
@@ -3055,8 +3522,8 @@ watch(volumeBaseHeight, () => {
   text-align: center;
 }
 .asset-refresh-btn:hover {
-  background: rgba(108, 142, 239, 0.2);
-  border-color: rgba(108, 142, 239, 0.4);
+  background: rgba(0, 229, 255, 0.16);
+  border-color: rgba(0, 229, 255, 0.45);
 }
 .asset-refresh-btn.loading {
   opacity: 0.5;
@@ -3072,15 +3539,15 @@ watch(volumeBaseHeight, () => {
 }
 .asset-panel-item {
   padding: 8px 10px;
-  background: rgba(26, 30, 46, 0.7);
-  border: 1px solid rgba(232, 237, 245, 0.06);
+  background: rgba(12, 36, 76, 0.6);
+  border: 1px solid rgba(0, 229, 255, 0.14);
   border-radius: 8px;
   cursor: pointer;
   transition: all 0.2s;
 }
 .asset-panel-item:hover {
-  background: rgba(108, 142, 239, 0.1);
-  border-color: rgba(108, 142, 239, 0.3);
+  background: rgba(0, 229, 255, 0.08);
+  border-color: rgba(0, 229, 255, 0.35);
 }
 .asset-panel-info {
   display: flex;
@@ -3091,13 +3558,13 @@ watch(volumeBaseHeight, () => {
 .asset-panel-name {
   font-family: 'Inter', sans-serif;
   font-size: 12px;
-  color: #E8EDF5;
+  color: #E6FBFF;
   font-weight: 500;
 }
 .asset-panel-id {
   font-family: 'JetBrains Mono', monospace;
   font-size: 10px;
-  color: #5A6377;
+  color: #6E9FC4;
 }
 .asset-panel-meta {
   display: flex;
@@ -3112,29 +3579,29 @@ watch(volumeBaseHeight, () => {
   font-weight: 500;
 }
 .asset-panel-type {
-  background: rgba(108, 142, 239, 0.15);
-  color: #6C8EEF;
+  background: rgba(0, 229, 255, 0.2);
+  color: #4DC9FF;
 }
 .asset-panel-type.terrain {
-  background: rgba(56, 217, 169, 0.12);
-  color: #38D9A9;
+  background: rgba(0, 229, 255, 0.12);
+  color: #00E5FF;
 }
 .asset-panel-type.imagery {
   background: rgba(249, 115, 92, 0.12);
   color: #F9735C;
 }
 .asset-panel-status {
-  background: rgba(232, 237, 245, 0.08);
-  color: #7A8499;
+  background: rgba(0, 229, 255, 0.12);
+  color: #B7E3F2;
 }
 .asset-panel-status.ready {
-  background: rgba(56, 217, 169, 0.12);
-  color: #38D9A9;
+  background: rgba(0, 229, 255, 0.12);
+  color: #00E5FF;
 }
 .asset-panel-empty {
   padding: 20px 12px;
   text-align: center;
-  color: #5A6377;
+  color: #6E9FC4;
   font-size: 12px;
   font-family: 'Inter', sans-serif;
 }
@@ -3142,7 +3609,7 @@ watch(volumeBaseHeight, () => {
   display: flex;
   flex-direction: column;
   gap: 6px;
-  border-top: 1px solid rgba(232, 237, 245, 0.08);
+  border-top: 1px solid rgba(0, 229, 255, 0.12);
   padding-top: 10px;
   overflow-y: auto;
   max-height: 160px;
@@ -3152,31 +3619,31 @@ watch(volumeBaseHeight, () => {
   font-size: 11px;
   font-weight: 600;
   letter-spacing: 0.04em;
-  color: #7A8499;
+  color: #B7E3F2;
 }
 .asset-panel-history-item {
   padding: 6px 8px;
-  background: rgba(26, 30, 46, 0.7);
-  border: 1px solid rgba(232, 237, 245, 0.06);
+  background: rgba(12, 36, 76, 0.6);
+  border: 1px solid rgba(0, 229, 255, 0.14);
   border-radius: 8px;
   cursor: pointer;
   transition: all 0.2s;
 }
 .asset-panel-history-item:hover {
-  background: rgba(108, 142, 239, 0.1);
-  border-color: rgba(108, 142, 239, 0.3);
+  background: rgba(0, 229, 255, 0.08);
+  border-color: rgba(0, 229, 255, 0.35);
 }
 .asset-panel-history-name {
   display: block;
   font-family: 'Inter', sans-serif;
   font-size: 12px;
-  color: #E8EDF5;
+  color: #E6FBFF;
   font-weight: 500;
 }
 .asset-panel-history-meta {
   font-family: 'JetBrains Mono', monospace;
   font-size: 10px;
-  color: #5A6377;
+  color: #6E9FC4;
 }
 
 /* ── 设置弹出面板 ── */
@@ -3192,31 +3659,31 @@ watch(volumeBaseHeight, () => {
   flex-direction: column;
   gap: 10px;
   padding: 14px;
-  background: rgba(11, 13, 20, 0.92);
-  backdrop-filter: blur(24px) saturate(1.4);
-  -webkit-backdrop-filter: blur(24px) saturate(1.4);
-  border: 1px solid rgba(232, 237, 245, 0.1);
+  background: rgba(7, 26, 58, 0.78);
+  backdrop-filter: blur(16px) saturate(1.4);
+  -webkit-backdrop-filter: blur(16px) saturate(1.4);
+  border: 1px solid rgba(0, 229, 255, 0.16);
   border-radius: 14px;
-  box-shadow: 0 8px 40px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.04);
+  box-shadow: 0 8px 40px rgba(0, 0, 0, 0.55), 0 0 20px rgba(0, 229, 255, 0.08), inset 0 1px 0 rgba(255, 255, 255, 0.05);
 }
 .settings-panel-header {
   display: flex;
   align-items: center;
   justify-content: space-between;
   padding-bottom: 10px;
-  border-bottom: 1px solid rgba(232, 237, 245, 0.08);
+  border-bottom: 1px solid rgba(0, 229, 255, 0.12);
 }
 .settings-panel-title {
   font-family: 'Inter', sans-serif;
   font-weight: 600;
   font-size: 13px;
   letter-spacing: 0.03em;
-  color: #E8EDF5;
+  color: #E6FBFF;
 }
 .settings-panel-close {
   background: none;
   border: none;
-  color: #7A8499;
+  color: #B7E3F2;
   font-size: 14px;
   cursor: pointer;
   padding: 2px 6px;
@@ -3224,8 +3691,8 @@ watch(volumeBaseHeight, () => {
   transition: all 0.2s;
 }
 .settings-panel-close:hover {
-  color: #E8EDF5;
-  background: rgba(108, 142, 239, 0.12);
+  color: #E6FBFF;
+  background: rgba(0, 229, 255, 0.1);
 }
 .settings-panel-section {
   display: flex;
@@ -3238,7 +3705,7 @@ watch(volumeBaseHeight, () => {
   font-size: 11px;
   text-transform: uppercase;
   letter-spacing: 0.06em;
-  color: #7A8499;
+  color: #B7E3F2;
 }
 .settings-panel-enu {
   display: flex;
@@ -3253,16 +3720,16 @@ watch(volumeBaseHeight, () => {
 .settings-panel-enu-label {
   font-family: 'JetBrains Mono', monospace;
   font-size: 11px;
-  color: #7A8499;
+  color: #B7E3F2;
   width: 90px;
   flex-shrink: 0;
 }
 .settings-panel-enu-input {
   flex: 1;
-  background: rgba(0, 0, 0, 0.3);
-  border: 1px solid rgba(232, 237, 245, 0.06);
+  background: rgba(9, 30, 66, 0.55);
+  border: 1px solid rgba(0, 229, 255, 0.14);
   border-radius: 6px;
-  color: #E8EDF5;
+  color: #E6FBFF;
   font-family: 'JetBrains Mono', monospace;
   font-size: 12px;
   padding: 6px 10px;
@@ -3270,16 +3737,16 @@ watch(volumeBaseHeight, () => {
   transition: border-color 0.2s;
 }
 .settings-panel-enu-input:focus {
-  border-color: rgba(108, 142, 239, 0.5);
-  box-shadow: 0 0 0 2px rgba(108, 142, 239, 0.1);
+  border-color: rgba(0, 229, 255, 0.55);
+  box-shadow: 0 0 0 2px rgba(0, 229, 255, 0.08);
 }
 .settings-panel-apply-btn {
   margin-top: 4px;
   width: 100%;
   padding: 8px 14px;
-  background: rgba(108, 142, 239, 0.1);
-  color: #E8EDF5;
-  border: 1px solid rgba(108, 142, 239, 0.25);
+  background: rgba(0, 229, 255, 0.08);
+  color: #E6FBFF;
+  border: 1px solid rgba(0, 229, 255, 0.3);
   border-radius: 10px;
   cursor: pointer;
   font-family: 'Inter', sans-serif;
@@ -3289,8 +3756,64 @@ watch(volumeBaseHeight, () => {
   text-align: center;
 }
 .settings-panel-apply-btn:hover {
-  background: rgba(108, 142, 239, 0.2);
-  border-color: rgba(108, 142, 239, 0.4);
+  background: rgba(0, 229, 255, 0.16);
+  border-color: rgba(0, 229, 255, 0.45);
+}
+.settings-panel-hint {
+  font-family: 'Inter', 'PingFang SC', 'Microsoft YaHei', sans-serif;
+  font-size: 11px;
+  line-height: 1.5;
+  color: #6E9FC4;
+}
+
+/* ── 设置面板：开关 ── */
+.settings-panel-toggle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+  background: none;
+  border: none;
+  cursor: pointer;
+  padding: 2px;
+}
+.settings-panel-toggle-track {
+  width: 34px;
+  height: 18px;
+  border-radius: 999px;
+  background: rgba(9, 30, 66, 0.7);
+  border: 1px solid rgba(0, 229, 255, 0.2);
+  position: relative;
+  transition: all 0.25s ease;
+}
+.settings-panel-toggle.on .settings-panel-toggle-track {
+  background: rgba(0, 229, 255, 0.35);
+  border-color: rgba(0, 229, 255, 0.6);
+  box-shadow: 0 0 10px rgba(0, 229, 255, 0.3);
+}
+.settings-panel-toggle-thumb {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: #6E9FC4;
+  transition: all 0.25s ease;
+}
+.settings-panel-toggle.on .settings-panel-toggle-thumb {
+  left: 18px;
+  background: #00E5FF;
+  box-shadow: 0 0 6px rgba(0, 229, 255, 0.6);
+}
+.settings-panel-toggle-text {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 11px;
+  color: #B7E3F2;
+  min-width: 16px;
+}
+.settings-panel-toggle.on .settings-panel-toggle-text {
+  color: #00E5FF;
 }
 
 /* ── 体积计算面板 ── */
@@ -3305,31 +3828,31 @@ watch(volumeBaseHeight, () => {
   flex-direction: column;
   gap: 8px;
   padding: 14px;
-  background: rgba(11, 13, 20, 0.92);
-  backdrop-filter: blur(24px) saturate(1.4);
-  -webkit-backdrop-filter: blur(24px) saturate(1.4);
-  border: 1px solid rgba(232, 237, 245, 0.1);
+  background: rgba(7, 26, 58, 0.78);
+  backdrop-filter: blur(16px) saturate(1.4);
+  -webkit-backdrop-filter: blur(16px) saturate(1.4);
+  border: 1px solid rgba(0, 229, 255, 0.16);
   border-radius: 14px;
-  box-shadow: 0 8px 40px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.04);
+  box-shadow: 0 8px 40px rgba(0, 0, 0, 0.55), 0 0 20px rgba(0, 229, 255, 0.08), inset 0 1px 0 rgba(255, 255, 255, 0.05);
 }
 .volume-panel-header {
   display: flex;
   align-items: center;
   justify-content: space-between;
   padding-bottom: 10px;
-  border-bottom: 1px solid rgba(232, 237, 245, 0.08);
+  border-bottom: 1px solid rgba(0, 229, 255, 0.12);
 }
 .volume-panel-title {
   font-family: 'Inter', sans-serif;
   font-weight: 600;
   font-size: 13px;
   letter-spacing: 0.03em;
-  color: #E8EDF5;
+  color: #E6FBFF;
 }
 .volume-panel-close {
   background: none;
   border: none;
-  color: #7A8499;
+  color: #B7E3F2;
   font-size: 14px;
   cursor: pointer;
   padding: 2px 6px;
@@ -3337,8 +3860,8 @@ watch(volumeBaseHeight, () => {
   transition: all 0.2s;
 }
 .volume-panel-close:hover {
-  color: #E8EDF5;
-  background: rgba(108, 142, 239, 0.12);
+  color: #E6FBFF;
+  background: rgba(0, 229, 255, 0.1);
 }
 .volume-panel-row {
   display: flex;
@@ -3349,15 +3872,15 @@ watch(volumeBaseHeight, () => {
 .volume-panel-label {
   font-family: 'Inter', sans-serif;
   font-size: 12px;
-  color: #9AA3B5;
+  color: #B7E3F2;
   white-space: nowrap;
 }
 .volume-panel-input {
   width: 110px;
-  background: rgba(0, 0, 0, 0.3);
-  border: 1px solid rgba(232, 237, 245, 0.06);
+  background: rgba(9, 30, 66, 0.55);
+  border: 1px solid rgba(0, 229, 255, 0.14);
   border-radius: 6px;
-  color: #E8EDF5;
+  color: #E6FBFF;
   font-family: 'JetBrains Mono', monospace;
   font-size: 12px;
   padding: 6px 10px;
@@ -3365,15 +3888,15 @@ watch(volumeBaseHeight, () => {
   transition: border-color 0.2s;
 }
 .volume-panel-input:focus {
-  border-color: rgba(56, 217, 169, 0.4);
+  border-color: rgba(0, 229, 255, 0.4);
 }
 .volume-panel-stat {
   font-family: 'Inter', sans-serif;
   font-size: 12px;
-  color: #9AA3B5;
+  color: #B7E3F2;
 }
 .volume-panel-stat b {
-  color: #38D9A9;
+  color: #00E5FF;
   font-family: 'JetBrains Mono', monospace;
   font-weight: 600;
 }
@@ -3381,7 +3904,7 @@ watch(volumeBaseHeight, () => {
   font-family: 'Inter', sans-serif;
   font-size: 11px;
   line-height: 1.5;
-  color: #6B7488;
+  color: #6E9FC4;
 }
 
 /* ── 鼠标坐标显示 ── */
@@ -3394,24 +3917,24 @@ watch(volumeBaseHeight, () => {
   display: flex;
   gap: 16px;
   padding: 6px 18px;
-  background: rgba(0, 0, 0, 0.8);
+  background: rgba(7, 26, 58, 0.72);
   backdrop-filter: blur(8px);
   -webkit-backdrop-filter: blur(8px);
-  border: 1px solid rgba(232, 237, 245, 0.12);
+  border: 1px solid rgba(0, 229, 255, 0.2);
   border-radius: 8px;
   font-family: 'JetBrains Mono', monospace;
   font-size: 12px;
-  color: #E8EDF5;
+  color: #E6FBFF;
   pointer-events: none;
   white-space: nowrap;
 }
 .coord-item {
-  color: var(--accent-teal, #38D9A9);
+  color: #00E5FF;
 }
 .coord-item + .coord-item {
-  color: var(--accent-blue, #6C8EEF);
+  color: #4DC9FF;
 }
 .coord-item + .coord-item + .coord-item {
-  color: var(--accent-coral, #F9735C);
+  color: #B7E3F2;
 }
 </style>
