@@ -1,82 +1,24 @@
 <template>
-  <div id="cesiumContainer" ref="cesiumContainer"></div>
+  <DashboardScreen
+    :cloud="defaultCloud" :loading="defaultCloudLoading" :error="defaultCloudError"
+    :date="dateText" :time="timeText" :data-mode="isDataMode" :layers="layers"
+    :selected-layer-id="selectedLayerId"
+    :fps="perfStats.fps" :frame-ms="perfStats.frameMs" :tool-active="anyToolActive"
+    :measurement="measurementSummary"
+    :registration-preview="!!appliedRegistrationId"
+    :active-tool="isMeasuring ? 'measure' : isDrawingClip ? 'clip' : isVolumeMeasuring ? 'volume' : ''"
+    :active-panel="pointCloudInfoVisible ? 'info' : panelVisible ? 'layers' : 'overview'"
+    @action="handleDashboardAction" @view="setDashboardView"
+    @toggle-layer="handleToggleLayer" @select-layer="onSelectLayer"
+  >
+    <template #scene><div id="cesiumContainer" ref="cesiumContainer"></div></template>
+  </DashboardScreen>
 
-  <!-- 顶部渐黑遮罩：从渐隐线高度向上渐黑 -->
-  <div class="top-fade"></div>
-
-  <!-- 顶部居中标题（科技感 HUD 标题框） -->
-  <div class="app-header">
-    <span class="h-line left"></span>
-    <div class="header-icon">
-      <svg width="24" height="24" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
-        <path d="M12 2L2 7L12 12L22 7L12 2Z" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/>
-        <path d="M2 17L12 22L22 17" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/>
-        <path d="M2 12L12 17L22 12" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/>
-      </svg>
-    </div>
-    <h1 class="header-title">地上下一体可视化系统</h1>
-    <span class="h-line right"></span>
-  </div>
-
-  <!-- 右上角：日期时间与天气 HUD -->
-  <div class="datetime-weather">
-    <div class="dw-left">
-      <div class="dw-time">{{ timeText }}</div>
-      <div class="dw-date">{{ dateText }}</div>
-    </div>
-    <div class="dw-divider"></div>
-    <div class="dw-right">
-      <div class="dw-location">北京</div>
-      <div class="dw-weather-line">
-        <svg v-if="weatherIconType === 'sun'" class="dw-icon icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
-          <circle cx="12" cy="12" r="4"/>
-          <line x1="12" y1="2" x2="12" y2="5"/>
-          <line x1="12" y1="19" x2="12" y2="22"/>
-          <line x1="2" y1="12" x2="5" y2="12"/>
-          <line x1="19" y1="12" x2="22" y2="12"/>
-          <line x1="4.9" y1="4.9" x2="7" y2="7"/>
-          <line x1="17" y1="17" x2="19.1" y2="19.1"/>
-          <line x1="4.9" y1="19.1" x2="7" y2="17"/>
-          <line x1="17" y1="7" x2="19.1" y2="4.9"/>
-        </svg>
-        <svg v-else-if="weatherIconType === 'cloud'" class="dw-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
-          <path d="M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z"/>
-        </svg>
-        <svg v-else-if="weatherIconType === 'rain'" class="dw-icon icon-rain" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
-          <path d="M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z"/>
-          <line x1="8" y1="19" x2="8" y2="23"/>
-          <line x1="12" y1="19" x2="12" y2="23"/>
-          <line x1="16" y1="19" x2="16" y2="23"/>
-        </svg>
-        <svg v-else-if="weatherIconType === 'snow'" class="dw-icon icon-snow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
-          <path d="M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z"/>
-          <line x1="8" y1="20.5" x2="7" y2="22.5"/>
-          <line x1="12" y1="20.5" x2="12" y2="23"/>
-          <line x1="16" y1="20.5" x2="17" y2="22.5"/>
-        </svg>
-        <svg v-else-if="weatherIconType === 'fog'" class="dw-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
-          <line x1="5" y1="16" x2="19" y2="16"/>
-          <line x1="7" y1="12" x2="17" y2="12"/>
-          <line x1="9" y1="8" x2="15" y2="8"/>
-        </svg>
-        <svg v-else-if="weatherIconType === 'thunder'" class="dw-icon icon-thunder" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
-          <path d="M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z"/>
-          <path d="M13 12.5l-3.5 4.5h3l-1.5 4"/>
-        </svg>
-        <svg v-else class="dw-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
-          <path d="M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z"/>
-        </svg>
-        <span class="dw-temp">{{ weatherTemp }}</span>
-      </div>
-      <div class="dw-weather">{{ weatherLabel }}</div>
-    </div>
-  </div>
-
-  <ControlPanel
+  <ControlPanel v-show="panelVisible" class="dashboard-layer-panel"
     :layers="layers"
     :is-loading="isLoading"
-    :ion-upload-queue="uploadQueue"
-    :ion-uploading="isUploading"
+    :upload-queue="uploadQueue"
+    :uploading="isUploading"
     :perf-stats="perfStats"
     :clip-regions="clipRegions"
     :clip-target-tileset-id="clipTargetTilesetId"
@@ -97,185 +39,26 @@
   <!-- ── 模式切换过渡遮罩 ── -->
   <div v-if="modeTransitioning" class="mode-transition"></div>
 
-  <LogBar :logs="logs" />
+  <LogBar ref="logBarRef" :logs="logs" />
 
-  <!-- ── 右侧工具栏 ── -->
-  <div class="side-toolbar">
-    <div class="toolbar-header">
-      <span class="toolbar-header-title">平台功能</span>
-    </div>
-    <div class="toolbar-body">
-      <!-- ── 数据 ── -->
-      <div class="toolbar-card-title">数据管理</div>
-    <button class="toolbar-btn accent-cyan" title="数据加载" :class="{ active: assetPanelVisible }" @click="toggleAssetPanel" :disabled="anyToolActive">
-      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-        <rect x="3" y="3" width="18" height="18" rx="2"/>
-        <line x1="3" y1="9" x2="21" y2="9"/>
-        <line x1="9" y1="21" x2="9" y2="9"/>
-        <circle cx="15" cy="15" r="1.5"/>
-      </svg>
-      <div class="toolbar-text">
-        <span class="toolbar-label">数据加载</span>
-        <span class="toolbar-desc">从云端加载瓦片数据</span>
-      </div>
-    </button>
-    <button class="toolbar-btn accent-blue" title="数据上传" @click="triggerFileUpload" :disabled="anyToolActive || isUploading">
-      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-        <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
-        <polyline points="17 8 12 3 7 8"/>
-        <line x1="12" y1="3" x2="12" y2="15"/>
-      </svg>
-      <div class="toolbar-text">
-        <span class="toolbar-label">{{ isUploading ? '上传中...' : '数据上传' }}</span>
-        <span class="toolbar-desc">上传本地点云/影像/模型</span>
-      </div>
-    </button>
-    <input
-      ref="fileInputRef"
-      type="file"
-      accept=".las,.laz,.pcd,.ply,.obj,.gltf,.glb,.tif,.tiff,.geotiff,.kml,.kmz,.geojson,.czml"
-      @change="onFileSelectAndUpload"
-      hidden
-      :disabled="isUploading"
-    />
-      <!-- ── 分析工具 ── -->
-      <div class="toolbar-card-title">分析工具</div>
-    <button class="toolbar-btn accent-green" title="图层管理" :disabled="anyToolActive">
-      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-        <polygon points="12 2 2 7 12 12 22 7 12 2"/>
-        <polyline points="2 17 12 22 22 17"/>
-        <polyline points="2 12 12 17 22 12"/>
-      </svg>
-      <div class="toolbar-text">
-        <span class="toolbar-label">图层管理</span>
-        <span class="toolbar-desc">查看与管理已加载图层</span>
-      </div>
-    </button>
-    <button class="toolbar-btn accent-amber" title="测量工具" :class="{ active: isMeasuring }" @click="toggleMeasure" :disabled="anyToolActive && !isMeasuring">
-      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-        <path d="M6 2L2 6l10 10 4-4z"/>
-        <path d="M10 6l8 8"/>
-        <path d="M2 16l6-6"/>
-        <circle cx="14" cy="14" r="8"/>
-      </svg>
-      <div class="toolbar-text">
-        <span class="toolbar-label">{{ isMeasuring ? '测量中...' : '测量工具' }}</span>
-        <span class="toolbar-desc">测量两点间直线距离</span>
-      </div>
-    </button>
-    <button class="toolbar-btn accent-orange" title="裁剪分析" :class="{ active: isDrawingClip }" @click="toggleClipDrawing" :disabled="anyToolActive && !isDrawingClip">
-      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-        <circle cx="6" cy="6" r="3"/>
-        <circle cx="6" cy="6" r="8"/>
-        <line x1="8.5" y1="8.5" x2="15" y2="15"/>
-      </svg>
-      <div class="toolbar-text">
-        <span class="toolbar-label">{{ isDrawingClip ? '裁剪中...' : '裁剪分析' }}</span>
-        <span class="toolbar-desc">绘制多边形裁剪数据</span>
-      </div>
-    </button>
-    <button class="toolbar-btn accent-violet" title="体积计算" :class="{ active: isVolumeMeasuring }" @click="toggleVolumeMeasure" :disabled="anyToolActive && !isVolumeMeasuring">
-      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-        <path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/>
-        <polyline points="3.27 6.96 12 12.01 20.73 6.96"/>
-        <line x1="12" y1="22.08" x2="12" y2="12"/>
-      </svg>
-      <div class="toolbar-text">
-        <span class="toolbar-label">{{ isVolumeMeasuring ? '计算中...' : '体积计算' }}</span>
-        <span class="toolbar-desc">计算目标堆体体积</span>
-      </div>
-    </button>
-    <button class="toolbar-btn accent-pink" title="属性查询" :disabled="anyToolActive">
-      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-        <circle cx="11" cy="11" r="8"/>
-        <line x1="21" y1="21" x2="16.65" y2="16.65"/>
-      </svg>
-      <div class="toolbar-text">
-        <span class="toolbar-label">属性查询</span>
-        <span class="toolbar-desc">查询对象属性信息</span>
-      </div>
-    </button>
-    <button class="toolbar-btn accent-teal" title="空间分析" :disabled="anyToolActive">
-      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-        <path d="M3 3h18v18H3z"/>
-        <path d="M3 9h18"/>
-        <path d="M9 3v18"/>
-      </svg>
-      <div class="toolbar-text">
-        <span class="toolbar-label">空间分析</span>
-        <span class="toolbar-desc">空间分析工具集合</span>
-      </div>
-    </button>
-      <!-- ── 系统 ── -->
-      <div class="toolbar-card-title">系统设置</div>
-    <button class="toolbar-btn accent-indigo" title="设置" :class="{ active: settingsPanelVisible }" @click="settingsPanelVisible = !settingsPanelVisible" :disabled="anyToolActive">
-      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-        <circle cx="12" cy="12" r="3"/>
-        <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/>
-      </svg>
-      <div class="toolbar-text">
-        <span class="toolbar-label">设置</span>
-        <span class="toolbar-desc">瓦片精度等参数设置</span>
-      </div>
-    </button>
-    <button class="toolbar-btn accent-mint" title="切换显示模式" :class="{ active: isDataMode, switching: modeTransitioning }" @click="toggleDataMode" :disabled="anyToolActive">
-      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-        <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/>
-        <circle cx="12" cy="12" r="3"/>
-      </svg>
-      <div class="toolbar-text">
-        <span class="toolbar-label">显示模式</span>
-        <span class="toolbar-desc">{{ isDataMode ? '当前：局部模式' : '当前：全局模式' }}</span>
-      </div>
-    </button>
-    </div>
-  </div>
+  <input ref="fileInputRef" type="file"
+    accept=".las,.laz,.pcd,.ply,.xyz,.txt,.csv,.obj,.glb,.zip,.tif,.tiff,.geotiff"
+    @change="onFileSelectAndUpload" hidden :disabled="isUploading" />
 
-  <!-- ── 数据加载弹出面板 ── -->
-  <div v-if="assetPanelVisible" class="asset-panel">
-    <div class="asset-panel-header">
-      <span class="asset-panel-title">数据加载</span>
-      <button class="asset-panel-close" @click="assetPanelVisible = false" title="关闭">✕</button>
-    </div>
-    <button
-      class="asset-refresh-btn"
-      :class="{ loading: ionAssetsLoading }"
-      :disabled="ionAssetsLoading"
-      @click="listIonAssets"
-    >
-      {{ ionAssetsLoading ? '获取中...' : '列出我的 Assets' }}
-    </button>
-    <div v-if="ionAssets.length > 0" class="asset-panel-list">
-      <div
-        v-for="asset in ionAssets"
-        :key="asset.id"
-        class="asset-panel-item"
-        @click="loadTileset(asset.id, asset.name); assetPanelVisible = false"
-      >
-        <div class="asset-panel-info">
-          <span class="asset-panel-name">{{ asset.name || `Asset ${asset.id}` }}</span>
-          <span class="asset-panel-id">#{{ asset.id }}</span>
-        </div>
-        <div class="asset-panel-meta">
-          <span class="asset-panel-type" :class="asset.type.toLowerCase()">{{ asset.type }}</span>
-          <span class="asset-panel-status" :class="asset.status?.toLowerCase()">{{ asset.status }}</span>
-        </div>
-      </div>
-    </div>
-    <div v-else-if="!ionAssetsLoading" class="asset-panel-empty">暂无可用数据，点击上方按钮获取 Assets 列表</div>
-    <div v-if="uploadHistory.length > 0" class="asset-panel-history">
-      <div class="asset-panel-history-title">上传历史</div>
-      <div
-        v-for="item in uploadHistory"
-        :key="item.id"
-        class="asset-panel-history-item"
-        @click="loadTileset(item.id, item.name); assetPanelVisible = false"
-      >
-        <span class="asset-panel-history-name">{{ item.name }}</span>
-        <span class="asset-panel-history-meta">#{{ item.id }} | {{ item.time }}</span>
-      </div>
-    </div>
-  </div>
+  <LocalAssets v-if="assetPanelVisible" :assets="localAssets" :loading="localAssetsLoading"
+    :error="localAssetsError" :jobs="uploadQueue" :uploading="isUploading" v-model:unit="uploadUnit"
+    @close="assetPanelVisible = false" @refresh="listLocalAssets" @choose-file="fileInputRef?.click()"
+    @load="loadLocalAsset" @remove="removeLocalAsset" />
+
+  <RegistrationPanel v-if="registrationVisible" :assets="localAssets" :history="registrationHistory"
+    :job="registrationJob" :busy="registrationBusy" :loading="localAssetsLoading"
+    :applying="registrationApplying" :applied-id="appliedRegistrationId" :error="registrationError"
+    @close="registrationVisible = false" @refresh="refreshRegistrations" @start="startRegistration"
+    @select="selectRegistration" @apply="applyRegistration" @reset="resetRegistrationPreview" />
+
+  <GoafVolumePanel v-show="goafVolumeVisible" :visible="goafVolumeVisible"
+    :selected-asset-id="selectedLayerId?.startsWith('tileset-') ? Number(selectedLayerId.slice(8)) : undefined"
+    @close="goafVolumeVisible = false" @load="loadLocalAsset" />
 
   <!-- ── 设置弹出面板 ── -->
   <div v-if="settingsPanelVisible" class="settings-panel">
@@ -302,30 +85,15 @@
       </div>
     </div>
     <div class="settings-panel-section">
-      <div class="settings-panel-subtitle">地形设置</div>
-      <div class="settings-panel-enu">
-        <div class="settings-panel-enu-row">
-          <label class="settings-panel-enu-label">全球地形</label>
-          <button
-            class="settings-panel-toggle"
-            :class="{ on: terrainEnabled }"
-            @click="toggleTerrain"
-          >
-            <span class="settings-panel-toggle-track">
-              <span class="settings-panel-toggle-thumb"></span>
-            </span>
-            <span class="settings-panel-toggle-text">{{ terrainEnabled ? '开' : '关' }}</span>
-          </button>
-        </div>
-        <div class="settings-panel-hint">开启后显示全球真实地形起伏，关闭后使用平坦底图</div>
-      </div>
+      <div class="settings-panel-subtitle">本地场景数据</div>
+      <div class="settings-panel-hint">全球视图使用本地椭球底面。需要实景地形时，请从本地数据管理上传 DEM GeoTIFF；当前不连接全球在线地形或影像服务。</div>
     </div>
     <div class="settings-panel-section">
       <div class="settings-panel-subtitle">瓦片显示精度</div>
       <div class="settings-panel-enu">
         <div class="settings-panel-enu-row">
           <label class="settings-panel-enu-label">ScreenSpaceError</label>
-          <input class="settings-panel-enu-input" v-model.number="mssInput" type="number" step="1" min="1" placeholder="16" />
+          <input class="settings-panel-enu-input" v-model.number="mssInput" type="number" step="1" min="1" placeholder="1" />
         </div>
         <div class="settings-panel-hint">数值越小瓦片越细致，值越大越省性能</div>
         <button class="settings-panel-apply-btn" @click="applyMaxScreenSpaceError">应用精度</button>
@@ -352,31 +120,44 @@
     <div v-else class="volume-panel-hint">左键沿表面添加顶点（至少 3 个），右键完成</div>
   </div>
 
-  <!-- ── 鼠标坐标显示 ── -->
-  <div class="cursor-coord">
-    <span class="coord-item">经度 {{ cursorLon }}</span>
-    <span class="coord-item">纬度 {{ cursorLat }}</span>
-    <span class="coord-item">高程 {{ cursorHeight }}</span>
-  </div>
+  <PointCloudInfo class="dashboard-info-panel" v-if="pointCloudInfoVisible" :default-cloud="defaultCloud"
+    :default-loading="defaultCloudLoading" :default-error="defaultCloudError"
+    @reload-default="reloadCurrentCloud" @close="pointCloudInfoVisible = false" />
+
 </template>
 
 <script setup>
-import { ref, computed, watch, onMounted, onUnmounted } from 'vue'
+import { ref, computed, watch, onMounted, onUnmounted, markRaw } from 'vue'
 import * as Cesium from 'cesium'
 import { fromArrayBuffer } from 'geotiff'
 import { LASLoader } from '@loaders.gl/las'
 import { load } from '@loaders.gl/core'
-import { S3Client, PutObjectCommand } from '@aws-sdk/client-s3'
 import 'cesium/Build/Cesium/Widgets/widgets.css'
 import ControlPanel from './components/ControlPanel.vue'
 import LogBar from './components/LogBar.vue'
+import PointCloudInfo from './components/PointCloudInfo.vue'
+import DashboardScreen from './components/DashboardScreen.vue'
+import LocalAssets from './components/LocalAssets.vue'
+import RegistrationPanel from './components/RegistrationPanel.vue'
+import GoafVolumePanel from './components/GoafVolumePanel.vue'
+import { backendJson, uploadLocalFile } from './services/localBackend.js'
+import { validateUploadSize } from './services/uploadLimits.js'
+import { createPlanarClipVolume, createPlanarClipCollection } from './utils/planarClipping.js'
+import { sourceCenterMeters, pointCloudModelMatrix } from './utils/pointCloudPlacement.js'
+import { outlierRatioText } from './utils/outlierMetrics.js'
 
 const cesiumContainer = ref(null)
 const logs = ref([])
+const logBarRef = ref(null)
+const pointCloudInfoVisible = ref(false)
+const defaultCloud = ref(null)
+const defaultCloudLoading = ref(false)
+const defaultCloudError = ref('')
+const pointCloudIsDefault = ref(false)
+let defaultCloudController = null
 
-// ── 左上角：日期时间与天气 ──
+// ── 大屏时钟 ──
 const now = ref(new Date())
-const weatherInfo = ref(null)
 let clockTimer = null
 
 // ── 性能监控 ──
@@ -413,6 +194,7 @@ function updatePerfEachFrame() {
   let tilesLoaded = 0
   let tilesVisible = 0
   let memory = 0
+  let tilePoints = 0
   for (const ts of tilesets.value) {
     const p = ts.primitive
     if (!p) continue
@@ -420,12 +202,13 @@ function updatePerfEachFrame() {
     if (stats) {
       if (typeof stats.numberOfLoadedTilesTotal === 'number') tilesLoaded += stats.numberOfLoadedTilesTotal
       if (typeof stats.selected === 'number') tilesVisible += stats.selected
+      if (ts.visible && typeof stats.numberOfPointsSelected === 'number') tilePoints += stats.numberOfPointsSelected
     }
     if (typeof p.totalMemoryUsageInBytes === 'number') memory += p.totalMemoryUsageInBytes
   }
 
   // 点云渲染点数（文本点云 / LAS / PCD）
-  const points = [pointCloudPrimitive, lasPrimitive, pcdPrimitive].reduce(
+  const points = tilePoints + [pointCloudPrimitive, lasPrimitive, pcdPrimitive].reduce(
     (sum, c) => sum + (c ? c.length : 0),
     0
   )
@@ -444,10 +227,10 @@ function updatePerfEachFrame() {
 }
 
 let viewer = null
-let worldTerrain = null
 let flatTerrain = null
 let enuMatrix = null
 let enuOrigin = null
+let pointCloudDisplayReference = null
 let pointCloudPrimitive = null
 let demPrimitive = null
 let lasPrimitive = null
@@ -473,7 +256,7 @@ const middleOrbitScratch = {
   pitchMatrix: new Cesium.Matrix3()
 }
 
-const panelVisible = ref(true)
+const panelVisible = ref(false)
 const pointCloudVisible = ref(true)
 const demVisible = ref(true)
 const pointCount = ref(0)
@@ -493,36 +276,48 @@ const pcdCount = ref(0)
 const tilesets = ref([])
 const tilesetLoading = ref(false)
 
-const ionAssets = ref([])
-const ionAssetsLoading = ref(false)
+const localAssets = ref([])
+const localAssetsError = ref('')
+const uploadUnit = ref('m')
+const backendController = new AbortController()
+const pollTimers = new Set()
+const localAssetsLoading = ref(false)
 const assetPanelVisible = ref(false)
+const registrationVisible = ref(false)
+const goafVolumeVisible = ref(false)
+const registrationHistory = ref([])
+const registrationJob = ref(null)
+const registrationBusy = ref(false)
+const registrationApplying = ref(false)
+const registrationError = ref('')
+const appliedRegistrationId = ref(null)
+let registrationPollTimer = null
 
 function toggleAssetPanel() {
   assetPanelVisible.value = !assetPanelVisible.value
   // 打开面板时自动拉取一次 Assets 列表
-  if (assetPanelVisible.value && ionAssets.value.length === 0) {
-    listIonAssets()
+  if (assetPanelVisible.value && localAssets.value.length === 0) {
+    listLocalAssets()
   }
 }
 
 const uploadQueue = ref([])
-const uploadHistory = ref([])
 const isUploading = ref(false)
 const fileInputRef = ref(null)
 
 function triggerFileUpload() {
   if (isUploading.value) return
-  fileInputRef.value?.click()
+  assetPanelVisible.value = true
+  void listLocalAssets()
 }
 
 function onFileSelectAndUpload(e) {
   const file = e.target.files[0]
   if (!file) return
   e.target.value = ''
-  uploadToIon(file)
+  uploadToBackend(file)
 }
 
-const terrainEnabled = ref(true)
 
 // ── 显示模式（局部模式：仅显示加载的数据） ──
 const isDataMode = ref(false)
@@ -543,18 +338,27 @@ const localPointSizes = ref({
 // ── 多边形裁剪状态 ──
 const isDrawingClip = ref(false)
 const currentClipPoints = ref([])       // 世界坐标 Cartesian3[]
-const clipRegions = ref([])             // { id, name, points, polygonCollection, inverse, enabled }
+const clipRegions = ref([])             // { id, name, points, volume, inverse, enabled }
 const clipTargetTilesetId = ref(null)   // 要裁剪的目标 tileset id，null 时不裁剪任何 tileset
 let clipDrawHandler = null
 let clipPreviewPrimitive = null
 let clipCameraFrozen = false
 let clipDrawPlane = null
+let clipDrawEye = null
 
 // ── 空间量测 ──
 const isMeasuring = ref(false)
 const measurePoints = ref([])        // Cartesian3[]
 const measureEntities = ref([])      // 创建的 Entity 引用
+const measurementSummary = computed(() => {
+  let total = 0
+  for (let i = 1; i < measurePoints.value.length; i++) {
+    total += Cesium.Cartesian3.distance(measurePoints.value[i - 1], measurePoints.value[i])
+  }
+  return { count: measurePoints.value.length, total }
+})
 let measurePickHandler = null
+let measureMissHintShown = false
 
 // ── 体积计算 ──
 const isVolumeMeasuring = ref(false)
@@ -595,7 +399,7 @@ watch(() => enuLat.value, (v) => { enuInputLat.value = v })
 watch(() => enuHeight.value, (v) => { enuInputHeight.value = v })
 
 // ── 瓦片显示精度设置（maximumScreenSpaceError） ──
-const maxScreenSpaceError = ref(16)
+const maxScreenSpaceError = ref(1)
 const mssInput = ref(maxScreenSpaceError.value)
 
 function applyMaxScreenSpaceError() {
@@ -699,17 +503,26 @@ const layers = computed(() => {
     const pointSize = getPointSizeForLayer('point-cloud')
     all.push({
       id: 'point-cloud',
-      name: '点云',
+      name: pointCloudIsDefault.value ? defaultCloud.value.filename : '点云',
       type: 'pointcloud',
       color: LAYER_TYPE_COLORS['point-cloud'],
       visible: pointCloudVisible.value,
-      detail: `${formatCount(pointCount.value)} 点`,
+      detail: pointCloudIsDefault.value ? `预览 ${formatCount(pointCount.value)} / 源 ${formatCount(defaultCloud.value.analysis.valid_point_count)} 点` : `${formatCount(pointCount.value)} 点`,
       indent: false,
       canEditPointSize: true,
       pointSize,
       attributes: buildAttributes([
-        { label: '类型', value: '文本点云' },
-        { label: '点数', value: formatCount(pointCount.value) },
+        { label: '类型', value: pointCloudIsDefault.value ? '默认点云' : '文本点云' },
+        { label: pointCloudIsDefault.value ? '预览点数' : '点数', value: formatCount(pointCount.value) },
+        ...(pointCloudIsDefault.value ? [
+          { label: '源文件点数', value: formatCount(defaultCloud.value.analysis.point_count) },
+          { label: '有效点数', value: formatCount(defaultCloud.value.analysis.valid_point_count) },
+          { label: '离群点比例', value: outlierRatioText(defaultCloud.value.analysis) },
+          { label: '主轴跨度', value: `${defaultCloud.value.analysis.principal_axis_span_m.toFixed(2)} m（长度参考）` },
+          { label: 'Z 向高差', value: `${defaultCloud.value.analysis.dimensions_m.z.toFixed(2)} m` },
+          { label: '展示位置', value: '重心平移至局部原点（非地理定位）' },
+          { label: '数据来源', value: defaultCloud.value.is_demo ? '合成演示数据' : 'point_clouds 目录' }
+        ] : []),
         { label: '半径', value: formatRadius(pcBoundingSphere) },
         { label: 'Point size', value: `${pointSize}px` }
       ])
@@ -780,13 +593,18 @@ const layers = computed(() => {
       type: 'tileset',
       color: LAYER_TYPE_COLORS.tileset,
       visible: ts.visible,
-      detail: `Asset ${ts.assetId}`,
+      detail: `本地数据 #${ts.assetId}`,
       indent: false,
-      canEditPointSize: true,
+      canEditPointSize: !ts.meshInfo,
       pointSize,
       attributes: buildAttributes([
         { label: '类型', value: '3D Tiles' },
-        { label: 'Asset ID', value: ts.assetId },
+        { label: '本地数据 ID', value: ts.assetId },
+        ...(ts.analysis ? [{ label: '源文件点数', value: formatCount(ts.analysis.point_count) },
+          { label: '离群点比例', value: outlierRatioText(ts.analysis) },
+          { label: '主轴跨度', value: `${ts.analysis.principal_axis_span_m.toFixed(2)} m（长度参考）` }] : []),
+        ...(ts.meshInfo ? [{ label:'数据类型',value:'三角网格' }, { label:'顶点数',value:formatCount(ts.meshInfo.vertex_count) },
+          { label:'三角面数',value:formatCount(ts.meshInfo.triangle_count) }] : []),
         { label: '半径', value: formatRadius(ts.boundingSphere) },
         { label: 'Point size', value: `${pointSize}px` }
       ])
@@ -796,7 +614,7 @@ const layers = computed(() => {
   for (const cr of clipRegions.value) {
     all.push({
       id: `clip-${cr.id}-out`,
-      name: `├ ${cr.name} [segmented]`,
+      name: `${cr.name} [保留外部]`,
       type: 'clip-out',
       color: LAYER_TYPE_COLORS['clip-out'],
       visible: cr.enabled && !cr.inverse,
@@ -806,14 +624,14 @@ const layers = computed(() => {
       canEditPointSize: false,
       attributes: buildAttributes([
         { label: '类型', value: '裁剪区域' },
-        { label: '模式', value: 'segmented' },
+        { label: '模式', value: '保留外部' },
         { label: '点数', value: cr.points.length },
         { label: '状态', value: cr.enabled && !cr.inverse ? '启用' : '未启用' }
       ])
     })
     all.push({
       id: `clip-${cr.id}-in`,
-      name: `├ ${cr.name} [remaining]`,
+      name: `${cr.name} [保留内部]`,
       type: 'clip-in',
       color: LAYER_TYPE_COLORS['clip-in'],
       visible: cr.enabled && cr.inverse,
@@ -823,7 +641,7 @@ const layers = computed(() => {
       canEditPointSize: false,
       attributes: buildAttributes([
         { label: '类型', value: '裁剪区域' },
-        { label: '模式', value: 'remaining' },
+        { label: '模式', value: '保留内部' },
         { label: '点数', value: cr.points.length },
         { label: '状态', value: cr.enabled && cr.inverse ? '启用' : '未启用' }
       ])
@@ -1039,7 +857,7 @@ function updateEnuOrigin(lon, lat, height) {
   log('已加载的数据需要重新加载才能使用新原点', 'warn')
 }
 
-// ── 日期时间与天气 ──
+// ── 日期时间 ──
 const dateText = computed(() => {
   const d = now.value
   const weeks = ['星期日', '星期一', '星期二', '星期三', '星期四', '星期五', '星期六']
@@ -1051,57 +869,8 @@ const timeText = computed(() => {
   return `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`
 })
 
-/** WMO weathercode → 天气描述 */
-function weatherDesc(code) {
-  if (code === 0) return '晴'
-  if (code === 1) return '基本晴朗'
-  if (code === 2) return '多云'
-  if (code === 3) return '阴'
-  if (code === 45 || code === 48) return '雾'
-  if (code >= 51 && code <= 57) return '毛毛雨'
-  if (code >= 61 && code <= 67) return '雨'
-  if (code >= 71 && code <= 77) return '雪'
-  if (code >= 80 && code <= 82) return '阵雨'
-  if (code >= 85 && code <= 86) return '阵雪'
-  if (code >= 95) return '雷暴'
-  return '--'
-}
-
-/** WMO weathercode → 图标类型 */
-function weatherIconTypeOf(code) {
-  if (code === 0 || code === 1) return 'sun'
-  if (code === 2 || code === 3) return 'cloud'
-  if (code === 45 || code === 48) return 'fog'
-  if ((code >= 51 && code <= 57) || (code >= 61 && code <= 67) || (code >= 80 && code <= 82)) return 'rain'
-  if ((code >= 71 && code <= 77) || (code >= 85 && code <= 86)) return 'snow'
-  if (code >= 95) return 'thunder'
-  return 'cloud'
-}
-
-const weatherIconType = computed(() => weatherIconTypeOf(weatherInfo.value?.weathercode))
-const weatherLabel = computed(() => weatherDesc(weatherInfo.value?.weathercode))
-const weatherTemp = computed(() => (weatherInfo.value ? `${Math.round(weatherInfo.value.temperature)}°C` : '--'))
-
-/** 获取北京（ENU 原点）实时天气（Open-Meteo，无需 Key） */
-async function fetchWeather() {
-  try {
-    const resp = await fetch('https://api.open-meteo.com/v1/forecast?latitude=39.908&longitude=116.397&current_weather=true')
-    if (!resp.ok) throw new Error(`weather request failed: ${resp.status}`)
-    const data = await resp.json()
-    weatherInfo.value = data.current_weather || null
-  } catch (e) {
-    console.warn('获取天气失败', e)
-    weatherInfo.value = null
-  }
-}
-
 onMounted(async () => {
-  Cesium.Ion.defaultAccessToken = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJqdGkiOiI3YWNmNjhlNy0xZDM4LTQ1MWEtYjM5Yi0wYzEzN2JkOTllZjUiLCJpZCI6NDM2MDI2LCJzdWIiOiJTdXJpZWxfTGFwbGFjZSIsImlzcyI6Imh0dHBzOi8vYXBpLmNlc2l1bS5jb20iLCJhdWQiOiJVbnRpdGxlZCIsImlhdCI6MTc3OTY4NzQwOX0.MR3cqvkLLW1qv3n8oYP75divjKjjOdO8gN1H9OpUXvk'
-
-  worldTerrain = Cesium.Terrain.fromWorldTerrain({
-    requestWaterMask: true,
-    requestVertexNormals: true
-  })
+  Cesium.Ion.defaultAccessToken = ''
 
   flatTerrain = new Cesium.Terrain(new Cesium.EllipsoidTerrainProvider())
 
@@ -1115,13 +884,15 @@ onMounted(async () => {
     navigationHelpButton: false,
     infoBox: false,
     selectionIndicator: false,
-    fullscreenButton: true,
+    fullscreenButton: false,
     shouldAnimate: false,
-    terrain: worldTerrain
+    baseLayer: false,
+    terrain: flatTerrain
   })
 
+  viewer.scene.globe.baseColor = Cesium.Color.fromCssColorString('#173d50')
   viewer.scene.globe.enableLighting = true
-  viewer.scene.backgroundColor = Cesium.Color.fromCssColorString("#1e1e1e")
+  viewer.scene.backgroundColor = Cesium.Color.fromCssColorString('#071521')
   viewer.scene.globe.depthTestAgainstTerrain = false
 
   // 太阳/月亮位置由场景时钟决定。时钟默认冻结在页面打开时刻，夜间打开会看不到太阳。
@@ -1153,15 +924,16 @@ onMounted(async () => {
     }
   })
 
-  log('Cesium 引擎初始化完成（局部 ENU 坐标系 + 全球底图）', 'success')
+  log('Cesium 引擎初始化完成（局部 ENU 坐标系 + 本地椭球底面）', 'success')
   log('原点: 116.397°E, 39.908°N, 50m', 'info')
   log('局部坐标 (x, y, z) = 东, 北, 高（米）', 'info')
 
-  await listIonAssets()
+  // Both the catalog and default source use the local FastAPI backend.
+  void listLocalAssets()
+  void loadDefaultPointCloud()
 
-  // ── 日期时间与天气 ──
+  // ── 日期时间 ──
   clockTimer = setInterval(() => { now.value = new Date() }, 1000)
-  fetchWeather()
 
   // ── 初始化 3D 场景拾取 ──
   pickHandler = new Cesium.ScreenSpaceEventHandler(viewer.scene.canvas)
@@ -1226,6 +998,10 @@ onMounted(async () => {
 })
 
 onUnmounted(() => {
+  clearTimeout(registrationPollTimer)
+  backendController.abort()
+  for (const timer of pollTimers) clearTimeout(timer)
+  defaultCloudController?.abort()
   if (clockTimer) {
     clearInterval(clockTimer)
     clockTimer = null
@@ -1327,6 +1103,71 @@ async function onLoadFile(file) {
   }
 }
 
+async function loadDefaultPointCloud() {
+  if (!viewer || defaultCloudLoading.value) return
+  defaultCloudLoading.value = true
+  defaultCloudError.value = ''
+  defaultCloudController = new AbortController()
+  try {
+    const response = await fetch('/api/point-cloud/default', { signal: defaultCloudController.signal })
+    const payload = await response.json().catch(() => null)
+    if (!response.ok || !payload) {
+      throw new Error(typeof payload?.detail === 'string' ? payload.detail : '默认点云读取失败，请检查本地后端是否已启动。')
+    }
+    if (payload.status === 'empty') {
+      if (pointCloudIsDefault.value && pointCloudPrimitive) {
+        viewer.scene.primitives.remove(pointCloudPrimitive)
+        pointCloudPrimitive = null
+        pointCloudLoaded.value = false
+        pointCount.value = 0
+        pcBoundingSphere = null
+        selectedLayerId.value = null
+      }
+      pointCloudIsDefault.value = false
+      defaultCloud.value = payload
+      log(payload.message, 'info')
+      return
+    }
+    const worldPositions = localPositionsToWorld(payload.preview.points)
+    const zMin = payload.analysis.bounds.z.min
+    const zMax = payload.analysis.bounds.z.max
+    const colors = payload.preview.points.map(p => {
+      const sourceHeight = p[2] / ({ m: 1, cm: 0.01, mm: 0.001 }[payload.analysis.coordinate_unit]) + payload.analysis.centroid.z
+      const t = zMax > zMin ? Math.max(0, Math.min(1, (sourceHeight - zMin) / (zMax - zMin))) : 0.5
+      return t < 0.5
+        ? Cesium.Color.lerp(Cesium.Color.fromCssColorString('#407ec2'), Cesium.Color.fromCssColorString('#4cdbca'), t * 2, new Cesium.Color())
+        : Cesium.Color.lerp(Cesium.Color.fromCssColorString('#4cdbca'), Cesium.Color.fromCssColorString('#d1dba0'), (t - 0.5) * 2, new Cesium.Color())
+    })
+    const collection = createPointCollection(worldPositions, colors, getPointSizeForLayer('point-cloud'))
+    if (pointCloudPrimitive) viewer.scene.primitives.remove(pointCloudPrimitive)
+    pointCloudPrimitive = collection
+    // Avoid storing the large preview array in Vue's reactive state.
+    const { points, ...preview } = payload.preview
+    const projectionStride = Math.max(1, Math.ceil(points.length / 1600))
+    const projectionPoints = points.filter((_, index) => index % projectionStride === 0)
+    defaultCloud.value = { ...payload, preview, projectionPoints }
+    pointCloudIsDefault.value = true
+    pointCloudVisible.value = true
+    pointCount.value = worldPositions.length
+    pointCloudLoaded.value = true
+    pcBoundingSphere = Cesium.BoundingSphere.fromPoints(worldPositions)
+    dataBoundingSphere = pcBoundingSphere
+    selectedLayerId.value = 'point-cloud'
+    isDataMode.value = true
+    applyDataMode(true)
+    setDashboardView('reset')
+    log(`默认点云 ${payload.filename}：源文件 ${payload.analysis.point_count} 点，预览 ${worldPositions.length} 点${payload.is_demo ? '（合成演示数据）' : ''}`, 'success')
+  } catch (cause) {
+    if (cause.name !== 'AbortError') {
+      defaultCloudError.value = cause instanceof TypeError ? '无法连接本地后端，请启动后端后重新加载默认点云。' : cause.message
+      log(defaultCloudError.value, 'error')
+    }
+  } finally {
+    defaultCloudLoading.value = false
+    defaultCloudController = null
+  }
+}
+
 function removeOldPrimitive(name) {
   if (name === 'las' && lasPrimitive) {
     viewer.scene.primitives.remove(lasPrimitive)
@@ -1349,7 +1190,7 @@ function createPointCollection(positions, colors, pixelSize) {
       color: colors[i],
       pixelSize: pointSize,
       outlineWidth: 0,
-      disableDepthTestDistance: Number.POSITIVE_INFINITY
+      disableDepthTestDistance: 0
     })
   }
   log(`已渲染 ${positions.length} 个点`, 'success')
@@ -1407,6 +1248,7 @@ async function loadPointCloud(file) {
   )
 
   pointCount.value = localPositions.length
+  pointCloudIsDefault.value = false
   pointCloudLoaded.value = true
   dataBoundingSphere = Cesium.BoundingSphere.fromPoints(worldPositions)
   pcBoundingSphere = dataBoundingSphere
@@ -1447,6 +1289,9 @@ async function loadDem(file) {
   const arrayBuffer = await file.arrayBuffer()
   const tiff = await fromArrayBuffer(arrayBuffer)
   const image = await tiff.getImage()
+  if (image.getSamplesPerPixel() !== 1) {
+    throw new Error('当前支持单波段 DEM 高程栅格，多波段 DOM 影像需要另行配置本地影像服务。')
+  }
   const rasters = await image.readRasters()
   const data = rasters[0]
   const width = image.getWidth()
@@ -1829,337 +1674,253 @@ function parsePcdRgb(raw) {
   return new Cesium.Color(r / 255, g / 255, b / 255, 1.0)
 }
 
-const sourceTypeMap = {
-  '.las': 'POINT_CLOUD',
-  '.laz': 'POINT_CLOUD',
-  '.pcd': 'POINT_CLOUD',
-  '.ply': 'POINT_CLOUD',
-  '.obj': '3D_MODEL',
-  '.3ds': '3D_MODEL',
-  '.dae': '3D_MODEL',
-  '.gltf': '3D_MODEL',
-  '.glb': '3D_MODEL',
-  '.fbx': '3D_MODEL',
-  '.citygml': 'CITYGML',
-  '.gml': 'CITYGML',
-  '.kml': 'KML',
-  '.kmz': 'KML',
-  '.geojson': 'GEOJSON',
-  '.czml': 'CZML',
-  '.tif': 'RASTER_IMAGERY',
-  '.tiff': 'RASTER_IMAGERY',
-  '.geotiff': 'RASTER_IMAGERY',
-  '.jpg': 'RASTER_IMAGERY',
-  '.jpeg': 'RASTER_IMAGERY',
-  '.png': 'RASTER_IMAGERY'
+async function listLocalAssets() {
+  localAssetsLoading.value = true
+  localAssetsError.value = ''
+  try {
+    const data = await backendJson('/api/assets', { signal: backendController.signal })
+    localAssets.value = data.items
+  } catch (error) {
+    if (error.name !== 'AbortError') {
+      localAssetsError.value = error.message
+      log(error.message, 'error')
+    }
+  } finally { localAssetsLoading.value = false }
 }
 
-const sourceTypeToAssetType = {
-  'POINT_CLOUD': '3DTILES',
-  '3D_MODEL': '3DTILES',
-  'CITYGML': '3DTILES',
-  'KML': '3DTILES',
-  'GEOJSON': 'GEOJSON',
-  'CZML': 'CZML',
-  'RASTER_IMAGERY': 'IMAGERY',
-  'RASTER_TERRAIN': 'TERRAIN'
-}
-
-function getSourceType(filename) {
-  const ext = '.' + filename.split('.').pop().toLowerCase()
-  return sourceTypeMap[ext] || null
-}
-
-async function uploadToIon(file) {
-  const ext = '.' + file.name.split('.').pop().toLowerCase()
-  const sourceType = getSourceType(file.name)
-  if (!sourceType) {
-    log(`不支持上传的文件格式: ${ext}`, 'error')
-    return
-  }
-
+async function uploadToBackend(file) {
+  if (isUploading.value) return
+  const job = { id: Date.now(), name: file.name, size: file.size, status: 'uploading', percent: 0, error: '', assetId: null }
+  uploadQueue.value.push(job)
+  const entry = uploadQueue.value[uploadQueue.value.length - 1]
   isUploading.value = true
-
-  const uploadEntry = {
-    id: Date.now(),
-    name: file.name,
-    size: file.size,
-    status: 'creating',
-    percent: 0,
-    file,
-    assetId: null
-  }
-  uploadQueue.value.push(uploadEntry)
-  const idx = uploadQueue.value.length - 1
-
-  log(`[${file.name}] 步骤 1/4: 在 Cesium Ion 上创建 Asset...`, 'info')
-
+  localAssetsError.value = ''
   try {
-    const token = Cesium.Ion.defaultAccessToken
-    const assetType = sourceTypeToAssetType[sourceType] || '3DTILES'
-    const postBody = {
-      name: file.name.replace(/\.[^/.]+$/, ''),
-      description: `通过 REST API 上传: ${file.name}`,
-      type: assetType,
-      options: {
-        sourceType
-      }
-    }
-
-    const createResp = await fetch('https://api.cesium.com/v1/assets', {
-      method: 'POST',
-      headers: {
-        'Authorization': `Bearer ${token}`,
-        'Content-Type': 'application/json'
-      },
-      body: JSON.stringify(postBody)
-    })
-
-    if (!createResp.ok) {
-      const errText = await createResp.text()
-      if (createResp.status === 404 && errText.includes('ResourceNotFound')) {
-        throw new Error(`创建 Asset 失败: 当前 Token 缺少 assets:write 权限。请前往 https://cesium.com/ion/tokens 创建一个包含 assets:write 作用域的新 Token`)
-      }
-      throw new Error(`创建 Asset 失败: ${createResp.status} ${errText}`)
-    }
-
-    const createData = await createResp.json()
-    const assetId = createData.assetMetadata.id
-    const uploadLoc = createData.uploadLocation
-    const onComplete = createData.onComplete
-
-    uploadQueue.value[idx].assetId = assetId
-    uploadQueue.value[idx].status = 'uploading'
-    log(`[${file.name}] 步骤 2/4: 上传文件到 S3 (Asset ${assetId})...`, 'info')
-
-    const s3Client = new S3Client({
-      region: 'us-east-1',
-      endpoint: uploadLoc.endpoint,
-      credentials: {
-        accessKeyId: uploadLoc.accessKey,
-        secretAccessKey: uploadLoc.secretAccessKey,
-        sessionToken: uploadLoc.sessionToken
-      }
-    })
-
-    const fileBuffer = new Uint8Array(await file.arrayBuffer())
-
-    const command = new PutObjectCommand({
-      Bucket: uploadLoc.bucket,
-      Key: uploadLoc.prefix + file.name,
-      Body: fileBuffer
-    })
-
-    await s3Client.send(command)
-
-    uploadQueue.value[idx].percent = 100
-    log(`[${file.name}] 步骤 3/4: 通知 Cesium Ion 上传完成...`, 'info')
-
-    const completeResp = await fetch(onComplete.url, {
-      method: onComplete.method || 'POST',
-      headers: {
-        'Authorization': `Bearer ${token}`,
-        'Content-Type': 'application/json'
-      },
-      body: JSON.stringify(onComplete.fields || {})
-    })
-
-    if (!completeResp.ok) {
-      log(`[${file.name}] 通知完成失败: ${completeResp.status}`, 'warn')
-    }
-
-    uploadQueue.value[idx].status = 'processing'
-    log(`[${file.name}] Asset ${assetId} 正在处理中，开始轮询状态...`, 'info')
-
-    pollUploadStatus(file.name, assetId, idx)
-  } catch (err) {
-    log(`[${file.name}] 上传失败: ${err.message}`, 'error')
-    console.error(err)
-    if (uploadQueue.value[idx]) {
-      uploadQueue.value[idx].status = 'error'
-    }
-    const failedAssetId = uploadQueue.value[idx]?.assetId
-    if (failedAssetId) {
-      log(`[${file.name}] 正在清理: 删除已创建的 Asset ${failedAssetId}...`, 'warn')
-      await deleteAsset(failedAssetId)
-    }
-  } finally {
-    isUploading.value = false
-  }
-}
-
-async function deleteAsset(assetId) {
-  try {
-    const token = Cesium.Ion.defaultAccessToken
-    const resp = await fetch(`https://api.cesium.com/v1/assets/${assetId}`, {
-      method: 'DELETE',
-      headers: { 'Authorization': `Bearer ${token}` }
-    })
-    if (resp.ok) {
-      log(`Asset ${assetId} 已删除`, 'info')
-    } else {
-      log(`删除 Asset ${assetId} 失败: ${resp.status}`, 'warn')
-    }
-  } catch (e) {
-    log(`删除 Asset ${assetId} 出错: ${e.message}`, 'warn')
-  }
-}
-
-async function pollUploadStatus(name, assetId, queueIdx) {
-  const token = Cesium.Ion.defaultAccessToken
-  const maxAttempts = 120
-
-  for (let i = 0; i < maxAttempts; i++) {
-    await new Promise(resolve => setTimeout(resolve, 5000))
-
-    try {
-      const resp = await fetch(`https://api.cesium.com/v1/assets/${assetId}`, {
-        headers: { 'Authorization': `Bearer ${token}` }
+    await validateUploadSize(file)
+    const uploaded = await uploadLocalFile(file, uploadUnit.value, percent => { entry.percent = percent }, backendController.signal)
+    entry.assetId = uploaded.id
+    entry.status = 'processing'
+    entry.percent = uploaded.percent
+    log(`已保存 ${file.name}，正在本地处理…`, 'info')
+    await listLocalAssets()
+    let current = uploaded
+    while (current.status !== 'COMPLETE' && current.status !== 'ERROR') {
+      await new Promise(resolve => {
+        const timer = setTimeout(() => { pollTimers.delete(timer); resolve() }, 1000)
+        pollTimers.add(timer)
       })
-
-      if (!resp.ok) continue
-
-      const data = await resp.json()
-      const status = data.status
-      const percent = data.percentComplete || 0
-
-      if (uploadQueue.value[queueIdx]) {
-        uploadQueue.value[queueIdx].status = status === 'COMPLETE' ? 'completed' : status === 'ERROR' || status === 'DATA_ERROR' ? 'error' : 'processing'
-        uploadQueue.value[queueIdx].percent = percent
-      }
-
-      if (status === 'COMPLETE') {
-        log(`[${name}] Asset ${assetId} 处理完成！`, 'success')
-        uploadHistory.value.push({
-          id: assetId,
-          name: name.replace(/\.[^/.]+$/, ''),
-          time: new Date().toLocaleString('zh-CN'),
-          size: uploadQueue.value[queueIdx]?.size || 0
-        })
-        log('正在刷新资产列表并加载上传的数据...', 'info')
-        await listIonAssets()
-        await loadTileset(assetId, name.replace(/\.[^/.]+$/, ''))
-        return
-      }
-
-      if (status === 'ERROR' || status === 'DATA_ERROR') {
-        log(`[${name}] Asset ${assetId} 处理失败 (${status})`, 'error')
-        return
-      }
-    } catch (e) {
-      log(`[${name}] 轮询状态出错: ${e.message}`, 'warn')
+      if (backendController.signal.aborted) return
+      current = await backendJson(`/api/assets/${uploaded.id}`, { signal: backendController.signal })
+      entry.percent = current.percent
+      localAssets.value = localAssets.value.map(item => item.id === current.id ? current : item)
     }
-  }
-
-  log(`[${name}] Asset ${assetId} 轮询超时`, 'warn')
+    if (current.status === 'ERROR') throw new Error(current.error || '本地数据处理失败')
+    entry.status = 'completed'
+    entry.percent = 100
+    await listLocalAssets()
+    await loadLocalAsset(current)
+    log(`${file.name} 已在本地处理完成`, 'success')
+  } catch (error) {
+    if (error.name !== 'AbortError') {
+      entry.status = 'error'
+      entry.error = error.message
+      localAssetsError.value = error.message
+      log(error.message, 'error')
+      await listLocalAssets()
+    }
+  } finally { isUploading.value = false }
 }
 
-async function listIonAssets() {
-  ionAssetsLoading.value = true
-  log('正在获取 Cesium Ion Assets 列表...', 'info')
-
+async function removeLocalAsset(asset) {
   try {
-    const response = await fetch('https://api.cesium.com/v1/assets', {
-      headers: {
-        'Authorization': `Bearer ${Cesium.Ion.defaultAccessToken}`
-      }
-    })
+    const response = await fetch(`/api/assets/${asset.id}`, { method: 'DELETE', signal: backendController.signal })
+    if (!response.ok) { const body = await response.json(); throw new Error(body.detail || '移除失败') }
+    if (tilesets.value.some(item => item.assetId === asset.id)) handleDeleteLayer({ id: `tileset-${asset.id}` })
+    if (defaultCloud.value?.asset_id === asset.id) defaultCloud.value = null
+    await listLocalAssets()
+    log(`已将 ${asset.name} 移出本地目录，服务器文件保留`, 'info')
+  } catch (error) { localAssetsError.value = error.message }
+}
 
-    if (!response.ok) {
-      throw new Error(`API 请求失败: ${response.status} ${response.statusText}`)
+async function reloadCurrentCloud() {
+  try {
+    if (defaultCloud.value?.asset_id) {
+      const asset = await backendJson(`/api/assets/${defaultCloud.value.asset_id}`, { signal: backendController.signal })
+      await loadLocalAsset(asset)
+    } else await loadDefaultPointCloud()
+  } catch (error) { defaultCloudError.value = error.message }
+}
+
+async function refreshRegistrations() {
+  registrationError.value = ''
+  await listLocalAssets()
+  try {
+    const data = await backendJson('/api/registrations', { signal: backendController.signal })
+    registrationHistory.value = data.items
+    if (!registrationBusy.value) {
+      const running = data.items.find(item => ['QUEUED','PROCESSING'].includes(item.status))
+      if (running) {
+        registrationJob.value = running
+        registrationBusy.value = true
+        pollRegistration(running.id)
+      } else if (!registrationJob.value) registrationJob.value = data.items[0] || null
     }
-
-    const data = await response.json()
-    const defaultAssetIds = [1, 2, 3, 4, 96188, 2275207, 3830182, 3830183, 3830184, 3830185, 3830186]
-    ionAssets.value = (data.items || []).filter(
-      item => (item.type === '3DTILES' || item.type === 'TERRAIN' || item.type === 'IMAGERY')
-        && !defaultAssetIds.includes(item.id)
-    )
-
-    log(`获取到 ${ionAssets.value.length} 个可用资产`, 'success')
-  } catch (err) {
-    log(`获取 Assets 列表失败: ${err.message}`, 'error')
-    console.error(err)
-    ionAssets.value = []
-  } finally {
-    ionAssetsLoading.value = false
+  } catch (error) {
+    if (error.name !== 'AbortError') registrationError.value = error.message === 'Not Found'
+      ? '当前后端尚无 ICP 配准接口，请重启 FastAPI 后端。' : error.message
   }
 }
 
-async function loadTileset(assetId, assetName) {
-  if (!viewer) return
+function selectRegistration(id) {
+  registrationJob.value = registrationHistory.value.find(item => item.id === id) || null
+  registrationError.value = ''
+}
+
+async function startRegistration(parameters) {
+  if (registrationBusy.value) return
+  registrationBusy.value = true
+  registrationError.value = ''
+  registrationJob.value = null
+  try {
+    const job = await backendJson('/api/registrations', { method:'POST',
+      headers:{'Content-Type':'application/json'}, body:JSON.stringify(parameters), signal:backendController.signal })
+    registrationJob.value = job
+    registrationHistory.value = [job, ...registrationHistory.value].slice(0,20)
+    pollRegistration(job.id)
+  } catch (error) {
+    registrationBusy.value = false
+    if (error.name !== 'AbortError') registrationError.value = error.message
+  }
+}
+
+async function pollRegistration(id) {
+  clearTimeout(registrationPollTimer)
+  try {
+    const job = await backendJson(`/api/registrations/${id}`, { signal:backendController.signal })
+    registrationJob.value = job
+    registrationHistory.value = registrationHistory.value.map(item => item.id === id ? job : item)
+    if (['QUEUED','PROCESSING'].includes(job.status)) {
+      registrationPollTimer = setTimeout(() => pollRegistration(id), 800)
+    } else {
+      registrationBusy.value = false
+      log(job.status === 'COMPLETE' ? 'ICP 配准已计算完成，可检查指标并应用预览' : `ICP 配准失败：${job.error}`, job.status === 'COMPLETE' ? 'success' : 'warn')
+    }
+  } catch (error) {
+    registrationBusy.value = false
+    if (error.name !== 'AbortError') registrationError.value = error.message
+  }
+}
+
+function resetRegistrationPreview() {
+  for (const ts of tilesets.value) {
+    if (ts.kind !== 'point_cloud' || !ts.registrationMatrix) continue
+    ts.primitive.modelMatrix = pointCloudModelMatrix(enuMatrix, pointCloudDisplayReference, ts.primitive.extras, ts.analysis)
+    ts.registrationMatrix = null
+    ts.boundingSphere = ts.primitive.boundingSphere
+  }
+  appliedRegistrationId.value = null
+  applyClipPolygonCollection()
+  setDashboardView('reset')
+}
+
+async function applyRegistration(job) {
+  if (!job?.result || registrationApplying.value) return
+  registrationApplying.value = true
+  registrationError.value = ''
+  try {
+    deactivateOtherTools('register')
+    for (const id of [job.parameters.fixed_asset_id, job.parameters.moving_asset_id]) {
+      const asset = await backendJson(`/api/assets/${id}`, { signal:backendController.signal })
+      await loadLocalAsset(asset)
+      if (!tilesets.value.some(ts => ts.assetId === id) || localAssetsError.value) throw new Error(localAssetsError.value || '配准数据加载失败')
+    }
+    resetRegistrationPreview()
+    const moving = tilesets.value.find(ts => ts.assetId === job.parameters.moving_asset_id)
+    moving.primitive.modelMatrix = pointCloudModelMatrix(enuMatrix, pointCloudDisplayReference,
+      moving.primitive.extras, moving.analysis, job.result.matrix)
+    moving.registrationMatrix = job.result.matrix
+    moving.boundingSphere = moving.primitive.boundingSphere
+    appliedRegistrationId.value = job.id
+    applyClipPolygonCollection()
+    setDashboardView('reset')
+    log('ICP 预览已应用到待配准点云，原始文件及瓦片保持不变', 'success')
+  } catch (error) {
+    if (error.name !== 'AbortError') registrationError.value = error.message
+  } finally { registrationApplying.value = false }
+}
+
+async function loadLocalAsset(asset) {
+  if (!viewer || asset.status !== 'COMPLETE') return
   tilesetLoading.value = true
-  log(`正在加载 Cesium Ion 3D Tiles (Asset ${assetId})...`, 'info')
-
+  localAssetsError.value = ''
   try {
-    const tileset = await Cesium.Cesium3DTileset.fromIonAssetId(assetId);
-
-    if (!tileset) {
-      log('3D Tiles 返回为空', 'error')
+    if (asset.kind === 'terrain') {
+      const response = await fetch(asset.source_url, { signal: backendController.signal })
+      if (!response.ok) throw new Error('DEM 文件读取失败')
+      await loadDem(new File([await response.blob()], asset.source_name))
+      assetPanelVisible.value = false
       return
     }
-
-    viewer.scene.primitives.add(tileset)
-
-    await tileset.readyPromise
-
-    const center = tileset.boundingSphere.center
-    const centerMag = Cesium.Cartesian3.magnitude(center)
-    log(`Tileset 半径: ${tileset.boundingSphere.radius.toFixed(2)}m, 中心模长: ${centerMag.toFixed(2)}`, 'info')
-
-    if (centerMag < 1000000) {
-      log('检测到未地理配准的 3D Tiles（中心接近原点），应用 ENU 本地变换', 'warn')
-      tileset.modelMatrix = enuMatrix
-      dataBoundingSphere = tileset.boundingSphere
+    let ts = tilesets.value.find(item => item.assetId === asset.id)
+    const preview = asset.kind === 'point_cloud'
+      ? await backendJson(`/api/assets/${asset.id}/preview`, { signal: backendController.signal }) : null
+    if (!ts) {
+      if (!asset.tileset_url?.startsWith('/api/assets/')) throw new Error('本地瓦片地址无效')
+      const primitive = await Cesium.Cesium3DTileset.fromUrl(asset.tileset_url)
+      if (backendController.signal.aborted) { primitive.destroy(); return }
+      try {
+        const center = primitive.boundingSphere.center
+        if (asset.kind === 'point_cloud' || asset.mesh_info) {
+          const sourceCenter = sourceCenterMeters(primitive.extras, asset.analysis)
+          const reference = pointCloudDisplayReference || sourceCenter
+          primitive.modelMatrix = pointCloudModelMatrix(enuMatrix, reference, primitive.extras, asset.analysis)
+          pointCloudDisplayReference = reference
+        } else if (Cesium.Cartesian3.magnitude(center) < 1000000) primitive.modelMatrix = enuMatrix
+        viewer.scene.primitives.add(primitive)
+        primitive.maximumScreenSpaceError = maxScreenSpaceError.value
+        ts = { assetId: asset.id, name: asset.name, primitive: markRaw(primitive), visible: true,
+          pointSize: DEFAULT_POINT_SIZE, boundingSphere: primitive.boundingSphere,
+          analysis: asset.analysis, meshInfo: asset.mesh_info, kind: asset.kind }
+        tilesets.value.push(ts)
+        if (!ts.meshInfo) applyTilesetPointSize(ts)
+        primitive.tileFailed.addEventListener(error => { log(`瓦片读取失败: ${error.message}`, 'error') })
+      } catch (error) {
+        if (!viewer.scene.primitives.remove(primitive) && !primitive.isDestroyed()) primitive.destroy()
+        throw error
+      }
+    }
+    ts.visible = true
+    ts.primitive.show = true
+    if (pointCloudIsDefault.value && pointCloudPrimitive) {
+      viewer.scene.primitives.remove(pointCloudPrimitive)
+      pointCloudPrimitive = null; pointCloudLoaded.value = false; pointCount.value = 0; pcBoundingSphere = null
+      pointCloudIsDefault.value = false
+    }
+    if (preview) {
+      ts.analysis = preview.analysis
+      const { points, ...metadata } = preview.preview
+      const stride = Math.max(1, Math.ceil(points.length / 1600))
+      defaultCloud.value = { ...preview, preview: metadata, projectionPoints: points.filter((_, i) => i % stride === 0) }
     } else {
-      log('检测到已地理配准的 3D Tiles，保持原始坐标', 'info')
-      dataBoundingSphere = tileset.boundingSphere
+      pointCloudIsDefault.value = false
+      defaultCloud.value = { status: 'ready', filename: asset.source_name, asset_id: asset.id,
+        folder: '本地数据', analysis: null, mesh_info: asset.mesh_info, preview: {}, projectionPoints: [] }
     }
-
-    try {
-      tileset.pointCloudShading = new Cesium.PointCloudShading({
-        attenuation: false,
-        geometricErrorScale: 1.0,
-        maximumAttenuation: 0
-      })
-    } catch (e) {
-      log('设置 pointCloudShading 失败（可能非点云 tileset）', 'warn')
-    }
-
-    // maximumScreenSpaceError 越小瓦片加载层级越细、画面越细致（值越大越省性能），可在设置面板调整
-    tileset.maximumScreenSpaceError = maxScreenSpaceError.value
-
-    const tsName = assetName || `Asset ${assetId}`
-    tilesets.value.push({
-      assetId,
-      name: tsName,
-      primitive: tileset,
-      visible: true,
-      pointSize: DEFAULT_POINT_SIZE,
-      boundingSphere: tileset.boundingSphere
-    })
-    applyTilesetPointSize(tilesets.value[tilesets.value.length - 1])
-
-    log(`3D Tiles ${tsName} 加载成功`, 'success')
-
-    // 将激活的裁剪应用到新加载的 tileset
+    dataBoundingSphere = ts.boundingSphere
+    selectedLayerId.value = `tileset-${asset.id}`
+    clipTargetTilesetId.value = asset.id
+    isDataMode.value = true
+    applyDataMode(true)
     applyClipPolygonCollection()
-
-    viewer.camera.flyToBoundingSphere(tileset.boundingSphere, {
-      duration: 2.0,
-      offset: new Cesium.HeadingPitchRange(
-        Cesium.Math.toRadians(0),
-        Cesium.Math.toRadians(-30),
-        tileset.boundingSphere.radius * 2
-      )
-    })
-    log('相机已飞向数据范围', 'info')
-  } catch (err) {
-    log(`3D Tiles 加载失败: ${err.message}`, 'error')
-    console.error(err)
-  } finally {
-    tilesetLoading.value = false
-  }
+    // Fit the asset just loaded. Other source-aligned layers may be kilometres
+    // away; including them here makes a small model appear to be missing.
+    setDashboardView('focus')
+    assetPanelVisible.value = false
+    defaultCloudError.value = ''
+    log(`本地数据 ${asset.name} 已加载${preview || asset.mesh_info ? '，已按源坐标对齐（共用显示基准，保留相对位置与高差）' : ''}`, 'success')
+  } catch (error) {
+    if (error.name !== 'AbortError') { localAssetsError.value = error.message; log(`本地数据加载失败: ${error.message}`, 'error') }
+  } finally { tilesetLoading.value = false }
 }
 
 
@@ -2175,6 +1936,69 @@ function flyToData() {
     )
   })
   log('已聚焦到数据范围', 'info')
+}
+
+function setDashboardView(view) {
+  if (!viewer || anyToolActive.value) return
+  const visibleClouds = tilesets.value.filter(ts => ts.visible && (ts.kind === 'point_cloud' || ts.meshInfo))
+  const sphere = view === 'reset' && visibleClouds.length > 1
+    ? Cesium.BoundingSphere.fromBoundingSpheres(visibleClouds.map(ts => ts.boundingSphere))
+    : getLayerSphere(selectedLayerId.value) || dataBoundingSphere
+  if (!sphere) return
+  const offset = new Cesium.HeadingPitchRange(
+    Cesium.Math.toRadians(view === 'side' ? 90 : view === 'top' ? 0 : -35),
+    Cesium.Math.toRadians(view === 'top' ? -90 : view === 'side' ? -5 : -35),
+    Math.max(sphere.radius * 4.8, 1)
+  )
+  if (isDataMode.value) {
+    // Fit the data directly in local mode, retaining a world-space camera frame.
+    viewer.camera.cancelFlight()
+    viewer.camera.viewBoundingSphere(sphere, offset)
+    viewer.camera.lookAtTransform(Cesium.Matrix4.IDENTITY)
+    dataBoundingSphere = sphere
+    viewer.scene.requestRender()
+  } else {
+    viewer.camera.flyToBoundingSphere(sphere, { duration: 0.8, offset })
+  }
+}
+
+async function handleDashboardAction(action) {
+  if (anyToolActive.value && action !== 'logs' && !(
+    (action === 'measure' && isMeasuring.value) || (action === 'clip' && isDrawingClip.value)
+    || (action === 'volume' && isVolumeMeasuring.value)
+  )) return
+  if (action === 'info') {
+    pointCloudInfoVisible.value = !pointCloudInfoVisible.value
+    panelVisible.value = false
+  } else if (action === 'layers') {
+    panelVisible.value = !panelVisible.value
+    pointCloudInfoVisible.value = false
+  } else if (action === 'overview') {
+    pointCloudInfoVisible.value = panelVisible.value = assetPanelVisible.value = settingsPanelVisible.value = registrationVisible.value = goafVolumeVisible.value = false
+  } else if (action === 'reload') await reloadCurrentCloud()
+  else if (action === 'measure') toggleMeasure()
+  else if (action === 'clip') toggleClipDrawing()
+  else if (action === 'volume') toggleVolumeMeasure()
+  else if (action === 'goaf-volume') {
+    goafVolumeVisible.value = !goafVolumeVisible.value
+    assetPanelVisible.value = pointCloudInfoVisible.value = settingsPanelVisible.value = registrationVisible.value = false
+  }
+  else if (action === 'assets') toggleAssetPanel()
+  else if (action === 'register') {
+    registrationVisible.value = !registrationVisible.value
+    assetPanelVisible.value = pointCloudInfoVisible.value = settingsPanelVisible.value = false
+    if (registrationVisible.value) await refreshRegistrations()
+  }
+  else if (action === 'upload') triggerFileUpload()
+  else if (action === 'mode') toggleDataMode()
+  else if (action === 'settings') settingsPanelVisible.value = !settingsPanelVisible.value
+  else if (action === 'logs') logBarRef.value?.toggle()
+  else if (action === 'fullscreen') {
+    try {
+      if (document.fullscreenElement) await document.exitFullscreen()
+      else await document.documentElement.requestFullscreen()
+    } catch (error) { log('当前窗口无法进入全屏，可使用浏览器 F11。', 'warn') }
+  }
 }
 
 /** 收集场景中所有可见数据的包围球 */
@@ -2222,17 +2046,6 @@ function updateWheelZoomEachFrame() {
       Math.max((best.radius / Math.max(bestDist, best.radius)) * 1.5, 0.2),
       3.0
     )
-  }
-}
-
-function toggleTerrain() {
-  terrainEnabled.value = !terrainEnabled.value
-  if (terrainEnabled.value) {
-    viewer.scene.setTerrain(worldTerrain)
-    log('地形已显示', 'info')
-  } else {
-    viewer.scene.setTerrain(flatTerrain)
-    log('地形已隐藏（底图保留）', 'info')
   }
 }
 
@@ -2355,7 +2168,8 @@ function setClipCameraFrozen(frozen) {
 }
 
 function setupClipDrawPlane() {
-  const center = (dataBoundingSphere && dataBoundingSphere.center) || enuOrigin
+  const target = tilesets.value.find(ts => ts.assetId === clipTargetTilesetId.value)
+  const center = target?.primitive.boundingSphere.center || dataBoundingSphere?.center || enuOrigin
   if (!center) return null
   const normal = Cesium.Cartesian3.clone(viewer.camera.directionWC, new Cesium.Cartesian3())
   Cesium.Cartesian3.normalize(normal, normal)
@@ -2468,10 +2282,11 @@ function handleClipSubLayerToggle(id, visible) {
   cr.enabled = visible
   if (visible) {
     cr.inverse = isIn
+    activateClipRegion(cr)
   }
   applyClipPolygonCollection()
   log(visible
-    ? (cr.inverse ? `${cr.name}: remaining` : `${cr.name}: segmented`)
+    ? (cr.inverse ? `${cr.name}: 保留内部` : `${cr.name}: 保留外部`)
     : `${cr.name}: 裁剪已禁用`, 'info')
 }
 
@@ -2496,12 +2311,23 @@ function toggleClipDrawing() {
 function startClipDrawing() {
   if (!viewer) return
   if (isDrawingClip.value) return
+  if (!clipTargetTilesetId.value && tilesets.value.length > 0) {
+    clipTargetTilesetId.value = tilesets.value[0].assetId
+  }
+  if (!tilesets.value.some(ts => ts.assetId === clipTargetTilesetId.value)) return
   deactivateOtherTools('clip')
   isDrawingClip.value = true
   currentClipPoints.value = []
   clipDrawPlane = setupClipDrawPlane()
+  if (!clipDrawPlane) {
+    isDrawingClip.value = false
+    return
+  }
+  clipDrawEye = viewer.camera.frustum instanceof Cesium.OrthographicFrustum ||
+    viewer.camera.frustum instanceof Cesium.OrthographicOffCenterFrustum
+    ? null : Cesium.Cartesian3.clone(viewer.camera.positionWC)
   setClipCameraFrozen(true)
-  log('裁剪绘制: 视角已锁定，可在当前屏幕平面任意落点，右键完成多边形（至少3个点）', 'info')
+  log('裁剪绘制：视角已锁定，请沿边界依次绘制凸多边形（至少3点），右键完成；每条边生成一个平直切面', 'info')
 
   clipDrawHandler = new Cesium.ScreenSpaceEventHandler(viewer.scene.canvas)
 
@@ -2531,6 +2357,7 @@ function updateClipPreview() {
   const polyPositions = [...pts, pts[0]] // 闭合
   const polyGeometry = new Cesium.PolylineGeometry({
     positions: polyPositions,
+    arcType: Cesium.ArcType.NONE,
     width: 3
   })
 
@@ -2560,37 +2387,26 @@ function finishClipDrawing() {
     return
   }
 
-  isDrawingClip.value = false
-
-  // 将世界坐标转为经纬度数组
-  const lonLatArray = []
-  for (const p of pts) {
-    const carto = Cesium.Cartographic.fromCartesian(p)
-    lonLatArray.push(Cesium.Math.toDegrees(carto.longitude))
-    lonLatArray.push(Cesium.Math.toDegrees(carto.latitude))
+  let volume
+  try {
+    volume = createPlanarClipVolume(pts, clipDrawPlane.normal, clipDrawEye)
+  } catch (error) {
+    cancelClipDrawing()
+    log(error.message, 'warn')
+    return
   }
-
-  // 创建 ClippingPolygon（API 需要 WGS84 经纬度坐标）
-  const polygonPositions = Cesium.Cartesian3.fromDegreesArray(lonLatArray)
-  const clippingPolygon = new Cesium.ClippingPolygon({
-    positions: polygonPositions
-  })
-
-  const polygonCollection = new Cesium.ClippingPolygonCollection({
-    polygons: [clippingPolygon],
-    inverse: false
-  })
+  isDrawingClip.value = false
 
   const cr = {
     id: `clip-${Date.now()}`,
     name: `裁剪区域 ${clipRegions.value.length + 1}`,
     points: pts.map(p => Cesium.Cartesian3.clone(p)),
-    lonLatArray: lonLatArray.slice(), // 保存原始经纬度对，用于重建
-    polygonCollection,
+    volume,
     inverse: false,
     enabled: true
   }
   clipRegions.value.push(cr)
+  activateClipRegion(cr)
 
   // 清理预览
   if (clipPreviewPrimitive) {
@@ -2607,8 +2423,9 @@ function finishClipDrawing() {
   // 应用到裁剪目标
   applyClipPolygonCollection()
   clipDrawPlane = null
+  clipDrawEye = null
   setClipCameraFrozen(false)
-  log(`裁剪区域「${cr.name}」已创建（${pts.length} 个点），左键 segmented，切换 remaining 可看另一部分`, 'success')
+  log(`「${cr.name}」已按绘制视角裁剪（${pts.length} 个平直切面）；当前保留外部，可在图层中切换保留内部。一次启用一个区域。`, 'success')
 }
 
 function cancelClipDrawing() {
@@ -2623,51 +2440,35 @@ function cancelClipDrawing() {
     clipPreviewPrimitive = null
   }
   clipDrawPlane = null
+  clipDrawEye = null
   setClipCameraFrozen(false)
   log('裁剪绘制已取消', 'info')
 }
 
+function activateClipRegion(region) {
+  // One convex volume has an exact plane representation in both modes.
+  // Combining arbitrary volumes requires Boolean shader logic, not one plane set.
+  for (const cr of clipRegions.value) cr.enabled = cr.id === region.id
+}
+
 function applyClipPolygonCollection() {
-  const activeClips = clipRegions.value.filter(cr => cr.enabled)
-
-  // 如果没有激活的裁剪区域或没有指定目标 tileset，清除所有 tileset 的裁剪
-  if (activeClips.length === 0 || !clipTargetTilesetId.value) {
-    for (const ts of tilesets.value) {
-      if (ts.primitive.clippingPolygons) {
-        ts.primitive.clippingPolygons.enabled = false
-      }
-    }
-    return
-  }
-
-  // Cesium 的 inverse 是集合级属性（一个 tileset 只能挂一个 ClippingPolygonCollection），
-  // 所以所有生效区域共享同一个模式；以最后一个区域的设置为准，模式混合时给出提示
-  const last = activeClips[activeClips.length - 1]
-  if (activeClips.some(cr => cr.inverse !== last.inverse)) {
-    log('多个裁剪区域的模式不一致（segmented/remaining），已按最后操作的区域统一应用到全部区域', 'warn')
-  }
-
-  // 将全部激活的裁剪多边形合并进同一个集合，多个区域同时生效
-  const polygons = activeClips.map(cr => new Cesium.ClippingPolygon({
-    positions: Cesium.Cartesian3.fromDegreesArray(cr.lonLatArray)
-  }))
-  const freshCollection = new Cesium.ClippingPolygonCollection({
-    polygons,
-    inverse: last.inverse,
-    enabled: true
-  })
-  last.polygonCollection = freshCollection
-
+  const active = clipRegions.value.find(cr => cr.enabled)
   for (const ts of tilesets.value) {
-    if (ts.assetId === clipTargetTilesetId.value) {
-      ts.primitive.clippingPolygons = freshCollection
+    if (ts.primitive.clippingPolygons) ts.primitive.clippingPolygons.enabled = false
+    if (active && ts.assetId === clipTargetTilesetId.value) {
+      // Read boundingSphere first so Cesium updates runtime/root transforms.
+      void ts.primitive.boundingSphere
+      ts.primitive.clippingPlanes = createPlanarClipCollection(
+        active.volume, ts.primitive.clippingPlanesOriginMatrix, active.inverse,
+        ts.primitive.clippingPlanes
+      )
     } else {
-      // 非目标 tileset 清除裁剪
-      if (ts.primitive.clippingPolygons) {
-        ts.primitive.clippingPolygons.enabled = false
-      }
+      // PNTS draw commands may still reference this collection's GPU texture.
+      // Disable it so Cesium can rebuild those commands before resource disposal.
+      if (ts.primitive.clippingPlanes) ts.primitive.clippingPlanes.enabled = false
     }
   }
+  viewer?.scene.requestRender()
 }
 
 function setClipTarget(assetId) {
@@ -2690,8 +2491,9 @@ function toggleClipInverse(clipId) {
   const cr = clipRegions.value.find(r => r.id === clipId)
   if (!cr) return
   cr.inverse = !cr.inverse
+  activateClipRegion(cr)
   applyClipPolygonCollection()
-  log(cr.inverse ? `${cr.name}: 切换为 remaining` : `${cr.name}: 切换为 segmented`, 'info')
+  log(cr.inverse ? `${cr.name}: 切换为保留内部` : `${cr.name}: 切换为保留外部`, 'info')
 }
 
 // ── 空间量测 ──
@@ -2708,24 +2510,17 @@ function startMeasure() {
   if (!viewer || isMeasuring.value) return
   deactivateOtherTools('measure')
   isMeasuring.value = true
+  measureMissHintShown = false
   log('量测模式: 左键点击添加测量点，右键完成', 'info')
 
   measurePickHandler = new Cesium.ScreenSpaceEventHandler(viewer.scene.canvas)
 
   measurePickHandler.setInputAction(function (movement) {
-    const cartesian = viewer.scene.pickPosition(movement.position)
-    if (!Cesium.defined(cartesian)) {
-      const ellipsoidPoint = viewer.scene.camera.pickEllipsoid(movement.position)
-      if (!ellipsoidPoint) return
-      const carto = Cesium.Cartographic.fromCartesian(ellipsoidPoint)
-      const height = carto.height || 0
-      const pos = Cesium.Cartesian3.fromDegrees(
-        Cesium.Math.toDegrees(carto.longitude),
-        Cesium.Math.toDegrees(carto.latitude),
-        height
-      )
-      if (pos) {
-        addMeasurePoint(pos)
+    const cartesian = pickLoadedSurface(movement.position)
+    if (!cartesian) {
+      if (!measureMissHintShown) {
+        measureMissHintShown = true
+        log('未命中点云或已加载模型，请点击可见的数据表面再选点。背景与空白处不会记录测量点。', 'warn')
       }
       return
     }
@@ -2736,6 +2531,47 @@ function startMeasure() {
     // 右键：退出测量工具并清除选中的点与测量值
     clearMeasurement()
   }, Cesium.ScreenSpaceEventType.RIGHT_CLICK)
+}
+
+/**
+ * Only accept a depth sample when the visible scene pick belongs to a loaded
+ * data layer. pickPosition by itself also returns the globe/terrain behind a
+ * point cloud, which creates convincing but unrelated far-away measurement points.
+ */
+function pickLoadedSurface(windowPosition) {
+  if (!viewer) return null
+  let picked
+  try {
+    // A single pixel keeps the feature pick and depth read at the same location.
+    picked = viewer.scene.pick(windowPosition, 1, 1)
+  } catch {
+    return null
+  }
+  if (!Cesium.defined(picked)) return null
+
+  const primitive = picked.primitive || picked.id?.primitive
+  const pointCloudPrimitives = [pointCloudPrimitive, lasPrimitive, pcdPrimitive]
+  const collection = pointCloudPrimitives.find(item => item && item.show && item.contains(primitive))
+  if (collection && primitive.show) {
+    // PointPrimitive's pick result contains the individual point, not the collection.
+    // Its source position is more accurate than a reconstructed depth-buffer position.
+    return Cesium.Matrix4.multiplyByPoint(collection.modelMatrix, primitive.position, new Cesium.Cartesian3())
+  }
+
+  const tileset = picked.content?.tileset || primitive?.tileset || primitive
+  const layer = tilesets.value.find(item => item.visible && item.primitive === tileset)
+  const sphere = layer?.primitive.boundingSphere || (primitive === demPrimitive && demVisible.value ? demBoundingSphere : null)
+  if (!sphere || !viewer.scene.pickPositionSupported) return null
+
+  try {
+    const position = viewer.scene.pickPosition(windowPosition)
+    if (!Cesium.defined(position) || ![position.x, position.y, position.z].every(Number.isFinite)) return null
+    // Discard depth from unrelated geometry behind the picked data.
+    if (Cesium.Cartesian3.distance(position, sphere.center) > sphere.radius + Math.max(.01, sphere.radius * .001)) return null
+    return position
+  } catch {
+    return null
+  }
 }
 
 function addMeasurePoint(cartesian) {
@@ -2750,6 +2586,7 @@ function addMeasurePoint(cartesian) {
       color: Cesium.Color.YELLOW,
       outlineColor: Cesium.Color.WHITE,
       outlineWidth: 2,
+      disableDepthTestDistance: Number.POSITIVE_INFINITY,
       heightReference: Cesium.HeightReference.NONE
     },
     label: {
@@ -2758,6 +2595,8 @@ function addMeasurePoint(cartesian) {
       fillColor: Cesium.Color.fromCssColorString('#FF4D4F'),
       backgroundColor: new Cesium.Color(0, 0, 0, 0.6),
       backgroundPadding: new Cesium.Cartesian2(4, 4),
+      showBackground: true,
+      disableDepthTestDistance: Number.POSITIVE_INFINITY,
       pixelOffset: new Cesium.Cartesian2(0, -20),
       heightReference: Cesium.HeightReference.NONE
     }
@@ -2795,6 +2634,8 @@ function addMeasurePoint(cartesian) {
         fillColor: Cesium.Color.fromCssColorString('#FF4D4F'),
         backgroundColor: new Cesium.Color(0, 0, 0, 0.7),
         backgroundPadding: new Cesium.Cartesian2(6, 4),
+        showBackground: true,
+        disableDepthTestDistance: Number.POSITIVE_INFINITY,
         pixelOffset: new Cesium.Cartesian2(0, 0),
         heightReference: Cesium.HeightReference.NONE,
         style: Cesium.LabelStyle.FILL_AND_OUTLINE,
@@ -3058,389 +2899,10 @@ watch(volumeBaseHeight, () => {
 </script>
 
 <style>
-/* ── App Shell ── */
-#cesiumContainer {
-  width: 100%;
-  height: 100vh;
-  position: fixed;
-  top: 0;
-  left: 0;
-  z-index: 0;
-}
-
-/* ── 顶部渐黑遮罩（从渐隐线高度向上渐黑） ── */
-.top-fade {
-  position: fixed;
-  top: 0;
-  left: 0;
-  right: 0;
-  height: 200px;
-  background: linear-gradient(180deg, rgba(0, 0, 0, 0.72) 0%, rgba(0, 0, 0, 0) 100%);
-  pointer-events: none;
-  z-index: 100;
-}
-
-/* ── 右上角：日期时间与天气 HUD ── */
-.datetime-weather {
-  position: fixed;
-  top: 16px;
-  right: 16px;
-  z-index: 200;
-  display: flex;
-  align-items: center;
-  gap: 14px;
-  padding: 10px 18px;
-  background: rgba(7, 26, 58, 0.72);
-  backdrop-filter: blur(16px) saturate(1.4);
-  -webkit-backdrop-filter: blur(16px) saturate(1.4);
-  border: 1px solid rgba(0, 229, 255, 0.16);
-  border-radius: 14px;
-  box-shadow: 0 8px 40px rgba(0, 0, 0, 0.5), 0 0 20px rgba(0, 229, 255, 0.08), inset 0 1px 0 rgba(255, 255, 255, 0.05);
-}
-.dw-left { display: flex; flex-direction: column; }
-.dw-time {
-  font-family: 'JetBrains Mono', monospace;
-  font-size: 26px;
-  font-weight: 700;
-  line-height: 1.1;
-  letter-spacing: 0.04em;
-  color: #00E5FF;
-  text-shadow: 0 0 12px rgba(0, 229, 255, 0.5);
-}
-.dw-date {
-  font-family: 'Inter', 'PingFang SC', 'Microsoft YaHei', sans-serif;
-  font-size: 12px;
-  letter-spacing: 0.04em;
-  color: #B7E3F2;
-  margin-top: 3px;
-}
-.dw-divider {
-  width: 1px;
-  height: 44px;
-  background: linear-gradient(180deg, transparent, rgba(0, 229, 255, 0.4), transparent);
-}
-.dw-right { display: flex; flex-direction: column; align-items: center; gap: 1px; }
-.dw-location {
-  font-family: 'Inter', 'PingFang SC', 'Microsoft YaHei', sans-serif;
-  font-size: 10px;
-  letter-spacing: 0.2em;
-  color: #00E5FF;
-  opacity: 0.85;
-}
-.dw-weather-line { display: flex; align-items: center; gap: 6px; }
-.dw-icon {
-  width: 24px;
-  height: 24px;
-  color: #B7E3F2;
-  filter: drop-shadow(0 0 4px rgba(0, 229, 255, 0.35));
-}
-.dw-icon.icon-sun { color: #F5C242; filter: drop-shadow(0 0 6px rgba(245, 194, 66, 0.5)); }
-.dw-icon.icon-rain { color: #4DC9FF; }
-.dw-icon.icon-snow { color: #E6FBFF; }
-.dw-icon.icon-thunder { color: #F9735C; }
-.dw-temp {
-  font-family: 'JetBrains Mono', monospace;
-  font-size: 18px;
-  font-weight: 600;
-  line-height: 1.1;
-  color: #E6FBFF;
-}
-.dw-weather {
-  font-family: 'Inter', 'PingFang SC', 'Microsoft YaHei', sans-serif;
-  font-size: 11px;
-  color: #B7E3F2;
-}
-
-/* ── Cesium widget overrides ── */
-.cesium-viewer-bottom {
-  display: none !important;
-}
-
-.cesium-widget-credits {
-  display: none !important;
-}
-
-.cesium-viewer .cesium-widget-credits {
-  display: none !important;
-}
-
-.cesium-viewer,
-.cesium-widget {
-  background: #060D22;
-}
-
-/* ── Scrollbar ── */
-::-webkit-scrollbar {
-  width: 4px;
-}
-::-webkit-scrollbar-track {
-  background: transparent;
-}
-::-webkit-scrollbar-thumb {
-  background: rgba(0, 229, 255, 0.3);
-  border-radius: 2px;
-}
-::-webkit-scrollbar-thumb:hover {
-  background: rgba(0, 229, 255, 0.45);
-}
-
-/* ── 顶部居中标题（科技感 HUD：半透明深蓝矩形框） ── */
-.app-header {
-  position: fixed;
-  top: 16px;
-  left: 50%;
-  transform: translateX(-50%);
-  z-index: 200;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 12px;
-  padding: 12px 44px;
-  /* 半透明深蓝矩形标题框 */
-  background: rgba(7, 26, 58, 0.6);
-  backdrop-filter: blur(14px) saturate(1.4);
-  -webkit-backdrop-filter: blur(14px) saturate(1.4);
-  border: 1px solid rgba(0, 229, 255, 0.5);
-  border-radius: 6px;
-  box-shadow:
-    0 0 18px rgba(0, 220, 255, 0.35),
-    inset 0 1px 0 rgba(255, 255, 255, 0.06);
-  transition: all 0.3s ease;
-}
-.app-header:hover {
-  border-color: rgba(0, 229, 255, 0.7);
-  box-shadow:
-    0 0 28px rgba(0, 220, 255, 0.5),
-    inset 0 1px 0 rgba(255, 255, 255, 0.08);
-}
-.header-icon {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 32px;
-  height: 32px;
-  background: rgba(0, 229, 255, 0.12);
-  border: 1px solid rgba(0, 229, 255, 0.35);
-  border-radius: 6px;
-  color: #00E5FF;
-  filter: drop-shadow(0 0 8px rgba(0, 229, 255, 0.5));
-}
-.header-title {
-  font-family: 'Inter', 'Helvetica Neue', -apple-system, BlinkMacSystemFont, Arial, sans-serif;
-  font-weight: 700;
-  font-size: 20px;
-  letter-spacing: 0.08em;
-  color: #FFFFFF;
-  margin: 0;
-  white-space: nowrap;
-  /* 青蓝色微弱发光 */
-  text-shadow: 0 0 14px rgba(0, 229, 255, 0.55);
-}
-/* 标题两侧渐隐横线 */
-.h-line {
-  position: absolute;
-  top: 50%;
-  transform: translateY(-50%);
-  width: 500px;
-  height: 2px;
-  pointer-events: none;
-}
-.h-line.left {
-  right: calc(100% + 10px);
-  background: linear-gradient(90deg, rgba(0, 229, 255, 0) 0%, rgba(0, 229, 255, 0.55) 100%);
-  box-shadow: 0 0 8px rgba(0, 229, 255, 0.35);
-}
-.h-line.right {
-  left: calc(100% + 10px);
-  background: linear-gradient(90deg, rgba(0, 229, 255, 0.55) 0%, rgba(0, 229, 255, 0) 100%);
-  box-shadow: 0 0 8px rgba(0, 229, 255, 0.35);
-}
-
-/* ── 右侧工具栏 ── */
-.side-toolbar {
-  position: fixed;
-  top: 50%;
-  right: 16px;
-  transform: translateY(-50%);
-  z-index: 200;
-  display: flex;
-  flex-direction: column;
-  width: 260px;
-  padding: 0;
-  max-height: calc(100vh - 80px);
-  overflow-y: auto;
-  /* 隐藏滚动条：避免其占用右侧 padding 导致左右边距不对称（仍可滚轮滚动） */
-  scrollbar-width: none;
-  -ms-overflow-style: none;
-  background: rgba(7, 26, 58, 0.72);
-  backdrop-filter: blur(16px) saturate(1.4);
-  -webkit-backdrop-filter: blur(16px) saturate(1.4);
-  border: 1px solid rgba(0, 229, 255, 0.16);
-  border-radius: 14px;
-  box-shadow: 0 8px 40px rgba(0, 0, 0, 0.5), 0 0 20px rgba(0, 229, 255, 0.06), inset 0 1px 0 rgba(255, 255, 255, 0.05);
-}
-/* Webkit/Chromium 内核隐藏滚动条 */
-.side-toolbar::-webkit-scrollbar {
-  display: none;
-}
-/* 工具栏顶部整条标题栏：平台功能 */
-.toolbar-header {
-  width: 100%;
-  padding: 15px 0 14px;
-  text-align: center;
-  background: linear-gradient(180deg, rgba(34, 82, 122, 0.9) 0%, rgba(20, 58, 88, 0.95) 60%, rgba(12, 38, 64, 0.85) 100%);
-  border-bottom: 1px solid rgba(0, 229, 255, 0.3);
-  box-shadow: 0 2px 14px rgba(0, 229, 255, 0.1), inset 0 1px 0 rgba(255, 255, 255, 0.08);
-}
-.toolbar-header-title {
-  font-family: 'Inter', 'PingFang SC', 'Microsoft YaHei', sans-serif;
-  font-size: 16px;
-  font-weight: 700;
-  letter-spacing: 0.12em;
-  color: #00E5FF;
-  text-shadow: 0 0 10px rgba(0, 229, 255, 0.6);
-  white-space: nowrap;
-}
-.toolbar-header-title::after {
-  content: '';
-  display: block;
-  width: 40px;
-  height: 1px;
-  margin: 6px auto 0;
-  background: linear-gradient(90deg, transparent, rgba(0, 229, 255, 0.8), transparent);
-  box-shadow: 0 0 6px rgba(0, 229, 255, 0.6);
-}
-.toolbar-body {
-  display: grid;
-  grid-template-columns: repeat(2, 1fr);
-  gap: 8px;
-  padding: 12px 10px 16px;
-}
-/* 大功能分组标题：居中、近白色，横跨两栏，无底色无发光 */
-.toolbar-card-title {
-  font-family: 'Inter', 'PingFang SC', 'Microsoft YaHei', sans-serif;
-  font-weight: 700;
-  font-size: 13px;
-  letter-spacing: 0.06em;
-  text-align: center;
-  color: #E6FBFF;
-  padding: 4px 2px 8px;
-  grid-column: 1 / -1;
-  border-bottom: 1px solid rgba(0, 229, 255, 0.18);
-  margin-bottom: 2px;
-}
-/* 功能组件：两栏瓦片式按钮，自带底色，文字更亮 */
-.toolbar-btn {
-  --accent: #00E5FF;
-  width: 100%;
-  min-height: 64px;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 4px;
-  padding: 8px 6px;
-  background: rgba(16, 44, 92, 0.6);
-  border: 1px solid rgba(0, 229, 255, 0.16);
-  border-radius: 10px;
-  color: #E6FBFF;
-  cursor: pointer;
-  transition: all 0.2s ease;
-  position: relative;
-  text-align: center;
-}
-/* 不同工具各自独立的跳色（图标、左侧竖条、hover/active 均跟随） */
-.toolbar-btn.accent-blue   { --accent: #4DA6FF; }
-.toolbar-btn.accent-green  { --accent: #3EDC97; }
-.toolbar-btn.accent-amber  { --accent: #F5C242; }
-.toolbar-btn.accent-orange { --accent: #FF8A4D; }
-.toolbar-btn.accent-violet { --accent: #B57BFF; }
-.toolbar-btn.accent-pink   { --accent: #FF6B9D; }
-.toolbar-btn.accent-teal   { --accent: #00D9C0; }
-.toolbar-btn.accent-indigo { --accent: #9AA7FF; }
-.toolbar-btn.accent-mint   { --accent: #5EEAD4; }
-/* 左侧竖向跳色条 */
-.toolbar-btn::before {
-  content: '';
-  position: absolute;
-  left: 0;
-  top: 10px;
-  bottom: 10px;
-  width: 3px;
-  border-radius: 0 3px 3px 0;
-  background: var(--accent);
-  box-shadow: 0 0 8px var(--accent);
-  transition: opacity 0.2s ease;
-}
-.toolbar-btn:hover {
-  background: color-mix(in srgb, var(--accent) 14%, transparent);
-  border-color: color-mix(in srgb, var(--accent) 45%, transparent);
-  box-shadow: 0 0 14px color-mix(in srgb, var(--accent) 25%, transparent);
-}
-.toolbar-btn.active {
-  color: var(--accent);
-  background: color-mix(in srgb, var(--accent) 20%, transparent);
-  border-color: color-mix(in srgb, var(--accent) 55%, transparent);
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 30%, transparent), 0 0 16px color-mix(in srgb, var(--accent) 30%, transparent);
-}
-.toolbar-btn:disabled {
-  opacity: 0.45;
-  cursor: not-allowed;
-}
-.toolbar-btn:disabled:hover {
-  background: rgba(16, 44, 92, 0.6);
-  border-color: rgba(0, 229, 255, 0.16);
-  box-shadow: none;
-}
-.toolbar-btn svg {
-  width: 20px;
-  height: 20px;
-  flex-shrink: 0;
-  color: var(--accent);
-  filter: drop-shadow(0 0 4px color-mix(in srgb, var(--accent) 50%, transparent));
-}
-.toolbar-text {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 2px;
-  width: 100%;
-  min-width: 0;
-}
-.toolbar-label {
-  font-family: 'Inter', 'PingFang SC', 'Microsoft YaHei', sans-serif;
-  font-size: 12px;
-  font-weight: 600;
-  letter-spacing: 0.02em;
-  color: #E6FBFF;
-  white-space: nowrap;
-}
-.toolbar-desc {
-  font-family: 'Inter', 'PingFang SC', 'Microsoft YaHei', sans-serif;
-  font-size: 9px;
-  line-height: 1.4;
-  letter-spacing: 0.02em;
-  color: #9AA9BD;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-/* hover/active 时略提亮，但仍低于主标题亮度，保持主次层级 */
-.toolbar-btn:hover .toolbar-desc,
-.toolbar-btn.active .toolbar-desc {
-  color: #C7D4E3;
-}
-
-/* ── 模式切换：过渡时图标脉冲动画 ── */
-.toolbar-btn.switching svg {
-  animation: modeBtnPulse 0.45s ease;
-}
-@keyframes modeBtnPulse {
-  0% { transform: scale(1); }
-  50% { transform: scale(1.35); }
-  100% { transform: scale(1); }
-}
-
+/* Shared scrolling and scene transition; dashboard layout is in styles/dashboard.css. */
+::-webkit-scrollbar { width: 4px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: #315366; border-radius: 2px; }
 /* ── 模式切换过渡遮罩（从工具栏处扩散的圆环） ── */
 .mode-transition {
   position: fixed;
@@ -3907,34 +3369,6 @@ watch(volumeBaseHeight, () => {
   color: #6E9FC4;
 }
 
-/* ── 鼠标坐标显示 ── */
-.cursor-coord {
-  position: fixed;
-  bottom: 40px;
-  left: 50%;
-  transform: translateX(-50%);
-  z-index: 9999;
-  display: flex;
-  gap: 16px;
-  padding: 6px 18px;
-  background: rgba(7, 26, 58, 0.72);
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
-  border: 1px solid rgba(0, 229, 255, 0.2);
-  border-radius: 8px;
-  font-family: 'JetBrains Mono', monospace;
-  font-size: 12px;
-  color: #E6FBFF;
-  pointer-events: none;
-  white-space: nowrap;
-}
-.coord-item {
-  color: #00E5FF;
-}
-.coord-item + .coord-item {
-  color: #4DC9FF;
-}
-.coord-item + .coord-item + .coord-item {
-  color: #B7E3F2;
-}
 </style>
+
+<style src="./styles/dashboard.css"></style>

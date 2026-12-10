@@ -1,0 +1,22 @@
+{
+  "description": "合成采空区边界点云；不代表实测数据",
+  "formula": "L 形：20×12 矩形去掉 (10,20]×(6,12]；底板 z=0.05x+0.1y，净高 h=3+0.1x+0.05y；积分 h dA=735 m³。箱体：20×12×4=960 m³。",
+  "datasets": [
+    {
+      "filename": "goaf_box.xyz",
+      "coordinate_unit": "m",
+      "point_count": 2946,
+      "grid_size_m": 0.5,
+      "expected_area_m2": 240.0,
+      "expected_volume_m3": 960.0
+    },
+    {
+      "filename": "goaf_l_shape.xyz",
+      "coordinate_unit": "m",
+      "point_count": 2466,
+      "grid_size_m": 0.5,
+      "expected_area_m2": 180.0,
+      "expected_volume_m3": 735.0
+    }
+  ]
+}

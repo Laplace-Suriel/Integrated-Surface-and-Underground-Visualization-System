@@ -1,0 +1,35 @@
+{
+  "tolerance_m3": 1e-06,
+  "passed": true,
+  "note": "Exactness applies to these noiseless, grid-aligned linear synthetic surfaces, not real survey accuracy.",
+  "results": [
+    {
+      "filename": "goaf_box.xyz",
+      "coordinate_unit": "m",
+      "point_count": 2946,
+      "grid_size_m": 0.5,
+      "expected_area_m2": 240.0,
+      "expected_volume_m3": 960.0,
+      "computed_volume_m3": 960.0,
+      "computed_area_m2": 240.0,
+      "absolute_error_m3": 0.0,
+      "relative_error_percent": 0.0,
+      "passed": true,
+      "method": "roof_floor_grid_triangles"
+    },
+    {
+      "filename": "goaf_l_shape.xyz",
+      "coordinate_unit": "m",
+      "point_count": 2466,
+      "grid_size_m": 0.5,
+      "expected_area_m2": 180.0,
+      "expected_volume_m3": 735.0,
+      "computed_volume_m3": 735.0,
+      "computed_area_m2": 180.0,
+      "absolute_error_m3": 0.0,
+      "relative_error_percent": 0.0,
+      "passed": true,
+      "method": "roof_floor_grid_triangles"
+    }
+  ]
+}

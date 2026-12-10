@@ -5,6 +5,18 @@ dist/
 # Python
 __pycache__/
 *.pyc
+.venv-backend/
+backend/data/
+
+# Local source snapshots
+_backups/
+_qa_dashboard/
+
+# Local default point clouds (keep setup and synthetic demo)
+point_clouds/*
+!point_clouds/config.json
+!point_clouds/README.md
+!point_clouds/demo_straight_tunnel_100m.xyz
 
 # Conda
 anaconda3/

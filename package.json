@@ -15,7 +15,6 @@
   ],
   "license": "ISC",
   "dependencies": {
-    "@aws-sdk/client-s3": "^3.1056.0",
     "@loaders.gl/core": "^4.4.2",
     "@loaders.gl/las": "^4.4.2",
     "@loaders.gl/ply": "^4.4.2",

@@ -15,9 +15,9 @@
     <div class="panel-body">
     <div class="section">
       <div class="section-title">上传队列</div>
-      <div v-if="ionUploadQueue.length > 0" class="upload-queue">
+      <div v-if="uploadQueue.length > 0" class="upload-queue">
           <div
-            v-for="item in ionUploadQueue"
+            v-for="item in uploadQueue"
             :key="item.id"
             class="upload-item"
             :class="item.status"
@@ -31,7 +31,7 @@
             </div>
           </div>
         </div>
-        <div v-else class="empty-hint">暂无上传任务，请从「数据加载」按钮上传文件</div>
+        <div v-else class="empty-hint">暂无上传任务，可从「本地数据」选择文件</div>
     </div>
 
     <div class="section">
@@ -117,17 +117,18 @@
         <div v-if="clipRegions.length > 0" class="clip-region-list">
           <div class="ops-divider"></div>
           <div class="ops-subtitle">多边形裁剪</div>
+          <div class="empty-hint">依次绘制凸多边形，每条边形成平直切面；一次启用一个区域。</div>
           <div v-for="cr in clipRegions" :key="cr.id" class="clip-region-item">
             <div class="clip-region-info">
               <span class="clip-region-name">{{ cr.name }}</span>
-              <span class="tag">{{ cr.points.length }} 点</span>
+              <span class="tag">{{ cr.enabled ? '启用' : '未启用' }} · {{ cr.points.length }} 点</span>
             </div>
             <div class="clip-region-actions">
               <button
                 class="mini-btn"
                 :class="{ active: cr.inverse }"
                 @click="$emit('toggle-clip-inverse', cr.id)"
-              >{{ cr.inverse ? 'remaining' : 'segmented' }}</button>
+              >{{ cr.inverse ? '保留内部' : '保留外部' }}</button>
               <button class="mini-btn danger" @click="$emit('remove-clip-region', cr.id)" title="删除">✕</button>
             </div>
           </div>
@@ -183,8 +184,8 @@ import { reactive, ref, computed, onMounted, onUnmounted } from 'vue'
 const props = defineProps({
   layers: Array,
   isLoading: Boolean,
-  ionUploadQueue: { type: Array, default: () => [] },
-  ionUploading: { type: Boolean, default: false },
+  uploadQueue: { type: Array, default: () => [] },
+  uploading: { type: Boolean, default: false },
   perfStats: { type: Object, default: () => ({ fps: 0, frameMs: '0.0', tilesLoaded: 0, tilesVisible: 0, memoryMB: '0.0', points: 0 }) },
   clipRegions: { type: Array, default: () => [] },
   clipTargetTilesetId: { type: Number, default: null },

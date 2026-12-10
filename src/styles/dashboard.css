@@ -1,0 +1,44 @@
+/* Contain the renderer in the dashboard's central scene. */
+:root {
+  --bg-surface: #0c2131f5;
+  --bg-elevated: #112c3d;
+  --bg-hover: #1c4250;
+  --border-subtle: #2b4a5c;
+  --border-accent: #4b9eaa;
+  --text-primary: #d9eaf2;
+  --text-secondary: #a0bbc9;
+  --text-muted: #7295a7;
+  --accent-blue: #6db6e5;
+  --accent-teal: #55d2c7;
+  --accent-coral: #dd9d80;
+  --radius-sm: 3px;
+  --radius-md: 5px;
+  --radius-lg: 6px;
+}
+#cesiumContainer { position: absolute; inset: 0; height: 100%; width: 100%; }
+#cesiumContainer .cesium-viewer, #cesiumContainer .cesium-widget, #cesiumContainer .cesium-viewer-cesiumWidgetContainer { height: 100%; width: 100%; }
+.cesium-viewer-bottom { display: block !important; left: 5px; bottom: 0; opacity: .55; font-size: 8px; max-width: 60%; }
+.cesium-credit-logoContainer img { max-height: 12px; }
+.dashboard-layer-panel.control-panel { top: 236px; left: 20px; bottom: 55px; transform: none; width: 340px; max-height: none; z-index: 300; border-radius: 5px; background: #0a2031fa; border-color: #375567; box-shadow: 10px 12px 40px #0008; }
+.dashboard-layer-panel .panel-header { background: #102e40; padding: 14px 16px; border-color: #2b5060; box-shadow: none; }
+.dashboard-layer-panel .panel-title { color: #c1e2e9; text-shadow: none; font-weight: 500; font-size: 15px; }
+.dashboard-layer-panel .panel-body { display: block; padding: 16px; }
+.dashboard-layer-panel .section { margin-bottom: 18px; }
+.dashboard-layer-panel .section-title { text-align: left; font-weight: 500; font-size: 12px; }
+.dashboard-layer-panel .property-panel { padding: 10px; border-color: #2b4659; }
+.dashboard-layer-panel .perf-row { padding: 3px 0; }
+.dashboard-layer-panel .perf-value { overflow-wrap: anywhere; text-align: right; }
+.dashboard-layer-panel .action-btn { border-radius: 3px; }
+.dashboard-layer-panel .layer-row { border-radius: 3px; }
+.dashboard-layer-panel .panel-toggle { font-size: 0; }
+.dashboard-layer-panel .panel-toggle svg { display: none; }
+.dashboard-layer-panel .panel-toggle::after { content: '×'; font: 23px 'Segoe UI', sans-serif; color: #9cb8c8; }
+.cloud-info.dashboard-info-panel { top: 100px; right: 24px; width: min(610px, calc(100vw - 48px)); max-height: calc(100vh - 160px); border-radius: 5px; border-color: #345a6a; background: #0a2031fa; z-index: 320; }
+.cloud-info.dashboard-info-panel .cloud-info-header { background: #102d3e; }
+.asset-panel, .settings-panel, .volume-panel { right: 24px; top: 100px; bottom: auto; transform: none; max-height: calc(100vh - 160px); overflow-y: auto; z-index: 310; border-radius: 5px; background: #0b2334fa; border-color: #355767; }
+.asset-panel-title, .settings-panel-title, .volume-panel-title { text-shadow: none; font-size: 15px; color: #b4dfe5; }
+.log-bar.log-bar { bottom: 42px; left: calc(21% + 24px); right: calc(21% + 24px); z-index: 200; border: 1px solid #294455; border-radius: 4px; background: #0c2232f5; }
+.log-bar:not(.expanded) { display: none; }
+.mode-transition { z-index: 220; }
+@media (max-width: 1400px) { .dashboard-layer-panel.control-panel { top: 208px; left: 14px; }.asset-panel, .settings-panel, .volume-panel { top: 85px; right: 14px; } }
+@media (max-width: 800px) { .dashboard-layer-panel.control-panel { width: min(340px, calc(100vw - 28px)); } }

@@ -1,0 +1,77 @@
+{
+  "id": 9,
+  "name": "采空区",
+  "source_name": "采空区.las",
+  "source_extension": ".las",
+  "kind": "point_cloud",
+  "status": "COMPLETE",
+  "percent": 100,
+  "size_bytes": 90278961,
+  "coordinate_unit": "m",
+  "created_at": "2026-12-10T07:59:19.260436+00:00",
+  "error": null,
+  "analysis": {
+    "filename": "采空区.las",
+    "format": "LAS",
+    "file_size_bytes": 90278961,
+    "coordinate_unit": "m",
+    "point_count": 3472256,
+    "valid_point_count": 3472256,
+    "invalid_point_count": 0,
+    "outlier_analysis": {
+      "method": "statistical_knn",
+      "sample_count": 100000,
+      "sampled": true,
+      "neighbor_count": 20,
+      "std_ratio": 2.0,
+      "ratio": 0.02737,
+      "outlier_count": 2737,
+      "threshold_m": 0.7231052947069475,
+      "status": "ready"
+    },
+    "bounds": {
+      "x": {
+        "min": -13.076491385846857,
+        "max": 40.62150861415314
+      },
+      "y": {
+        "min": -69.53823143640344,
+        "max": 5.836768563596568
+      },
+      "z": {
+        "min": 2.9230747515792928,
+        "max": 63.087074751579294
+      }
+    },
+    "dimensions_m": {
+      "x": 53.698,
+      "y": 75.375,
+      "z": 60.164
+    },
+    "centroid": {
+      "x": 11.940503497882926,
+      "y": -28.61196870347124,
+      "z": 28.207508047684204
+    },
+    "principal_axis": [
+      -0.44593189670419286,
+      0.813278352056478,
+      0.37379548629979537
+    ],
+    "principal_axis_span_m": 95.87949395302508,
+    "principal_axis_variance_ratio": 0.687689373378635,
+    "length_method": "pca_projection_span",
+    "warnings": [
+      "主轴跨度是所有有效点在 PCA 主轴上的投影范围，仅供直巷长度参考；弯曲或分叉巷道的实际长度需提取中心线。",
+      "坐标系未自动识别。长度按所选单位换算，适用于局部或投影笛卡尔坐标；经纬度、地心坐标请先转换。",
+      "离群点采用 20 近邻平均距离 > 均值 + 2 倍标准差判定，仅提示疑似稀疏异常点；密度变化和边界也可能被标记，不代表测量精度，未自动删点。",
+      "空间范围与主轴跨度仍基于全部有效点，可能受离群点影响。",
+      "离群点比例为固定随机种子抽取 100,000 个有效点的估计，近邻与阈值均在样本内计算；其余几何统计基于完整点集。",
+      "点云没有明显的单一延伸方向，主轴跨度不宜作为巷道长度。"
+    ]
+  },
+  "mesh_info": null,
+  "tileset_url": "/api/assets/9/tiles/tileset.json",
+  "source_url": "/api/assets/9/source",
+  "type": "3DTILES"
+}

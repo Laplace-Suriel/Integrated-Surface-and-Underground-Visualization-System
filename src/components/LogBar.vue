@@ -33,6 +33,7 @@ const expanded = ref(false)
 function toggle() {
   expanded.value = !expanded.value
 }
+defineExpose({ toggle })
 
 const reversedLogs = computed(() => [...props.logs].reverse())
 
