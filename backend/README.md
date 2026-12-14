@@ -53,6 +53,8 @@ Vite 已将 `/api` 代理到 `http://127.0.0.1:8000`。启动后端后，在另�
 如果更改后端端口，需要同时修改 Vite 代理地址。生产部署需要在 Web 服务器中另行配置 `/api` 转发。
 
 「本地数据」和「上传数据」均连接下面的本地资产接口。Cesium 继续承担前端渲染。
+资产分类使用已有字段 `assets.kind`：`point_cloud`（点云）、`model`（模型）、`terrain`（DEM）。`GET /api/assets` 返回全部未移除资产，增加 `?kind=point_cloud`、`?kind=model`、`?kind=terrain` 可筛选对应类别；非法类别返回 422。分类不会改变原始文件、已有 ID 或处理状态。
+`POST /api/assets` 的 multipart 字段 `kind` 接收上述三种类型，保存前校验文件扩展名及 PLY 是否含面；格式或内容与类型不符返回 400。界面要求选择类型；兼容旧接口调用时省略 `kind` 仍自动判断。
 
 ## 采空区土方量接口
 
@@ -152,7 +154,11 @@ LAS/LAZ 处理前根据点数估算磁盘需求（每点约 92 bytes 加余量�
 分块切片不会将整个点集复制到 RAM，但 PLY 的读取仍由 plyfile 库负责，ASCII PLY 可能整体载入。
 提高上限后的实际处理时间和容量仍需结合机器、磁盘和数据验证。
 暂不支持 `binary_compressed` PCD；FBX 等模型请先导出自包含 GLB，或使用完整 3D Tiles ZIP。
-全球场景使用本地椭球底面。原有 ion 资产不会自动导入，请重新上传原文件或完整瓦片 ZIP。
+全球场景支持天地图 DEM 与影像，未配置 Key 时使用椭球底面。原有 ion 资产不会自动导入，请重新上传原文件或完整瓦片 ZIP。
+
+天地图浏览器端 Key 在本机 `backend/data/tianditu.json` 的 `token` 字段或环境变量 `MINE_TIANDITU_TOKEN` 配置，`GET /api/config` 的 `terrain.browser_key` 提供给前端。浏览器端 Key 必须由浏览器直连，不能作为服务端代理凭据；Key 不写入源码和 Git。天地图控制台需放行应用域名及 DEM/影像服务权限。
+兼容服务端类型 Key 的 DEM 转换接口为 `GET /api/terrain/tianditu/{level}/{x}/{y}`，接收 `X-Tianditu-Key`，返回 64×64 little-endian Float32 高程（米）；浏览器端默认不使用该代理。DEM 缓存位于数据库同级的 `terrain-cache`。
+地上地下合成示例：`POST /api/scene-examples` 生成两组共用 WGS84/ENU 锚点的 XYZ 与 PNTS；响应包含位置、点数和相对地面高度。`GET /api/scene-examples/{surface|underground}/{tileset.json|cloud.pnts|source.xyz}` 读取结果。文件保存在 `backend/data/scene-examples`，独立于用户资产。
 源码和 SQLite 迁移前快照位于项目 `_backups/`。
 
 ## ICP 配准接口
@@ -247,6 +253,22 @@ PCD/LAS 声明点数与实际记录不一致时拒绝分析。
 
 `kind` 支持 `point_cloud`、`model`、`terrain`、`imagery`。`tileset_url` 可省略；
 当前接口仅保存地址，不检查、发布或下载该地址。删除接口只删除数据库登记，不删除源文件。
+
+## 泊松重建
+
+依赖 `open3d==0.19.0`，通过 `requirements.txt` 安装。`POST /api/reconstructions` 接收 `asset_id`、`depth`（5–10）、`voxel_size_m`（0 表示关闭）、`sample_limit`（100–500000）、`normal_neighbors`（10–100）、`density_trim`（0–0.3）、`crop_to_bounds` 与 `max_triangles`（1000–2000000）。返回 202 任务；`GET /api/reconstructions` 查询最近 20 条记录，`GET /api/reconstructions/{id}` 查询状态、百分比、阶段及结果。一次只允许一个重建任务，排入本地处理队列。
+
+原始文件分块读取，按有效记录均匀抽样，不使用前端预览。CPU 子进程估计并统一法线、执行 Open3D Poisson、按密度和包围范围裁剪后简化。原生计算隔离于 API 进程，15 分钟超时终止；重启时将未完成任务标为失败。工作进度与日志保存在 `backend/data/reconstructions/<id>/`。结果生成独立模型资产，包含双精度源坐标米制 PLY、自包含 GLB/3D Tiles、网格统计及源定位快照。模型与任务记录保存在 SQLite；源文件不修改。
+
+结果包含实际计算点数、网格顶点/三角面数、水密检查和结果限制说明。纯平面、直线、重复点或降采样后不足 100 点会明确报错。当前不保留点颜色与纹理，不应用 ICP 场景预览。
+
+## 点云全球定位
+
+点云资产接口返回 `georeference`：优先使用资产配置的 `source_crs`，否则读取 LAS/LAZ 自带投影坐标系（依赖 pyproj）。缺少定义返回 `unlocated`，不猜分带。`PATCH /api/assets/{id}/location` 接收 `{"source_crs":"EPSG:4544","note":"定位依据或待核实说明"}`，持久化定义和备注并返回更新资产；空字符串清除手动定义，恢复文件定义。原始文件及瓦片保持不变。当前通过场地中心的局部仿射变换将投影坐标转为 ECEF，支持跨度 5 km 内米制投影数据，考虑投影收敛角与比例；源 Z 暂作为椭球高，尚未进行高程基准改正。前端全球视图隐藏未定位点云；局部视图可继续浏览。
+
+## 导线控制点解析
+
+`POST /api/control-points/parse` 接收 multipart `file`，返回工作表名及表格行，供前端自动识别点名与坐标列、预览和调整映射。支持 TXT / CSV / TSV / XYZ（UTF-8、GBK、UTF-16）与 XLSX / XLS；Excel 解析依赖 `openpyxl` 和 `xlrd`，包含在 `requirements.txt` 中。只读取文件与缓存公式结果，不执行公式、不保存源文件或建立点云资产。上限为 20 MiB、20 张工作表、每表 10,000 个点及 30 行表头、64 列。场景中的控制点当前为会话数据。
 
 ## 验证
 

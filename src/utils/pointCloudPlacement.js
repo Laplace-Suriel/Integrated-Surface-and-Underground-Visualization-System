@@ -33,3 +33,11 @@ export function pointCloudModelMatrix(enuMatrix, reference, extras, analysis, re
     : Cartesian3.subtract(center, reference, new Cartesian3()) // legacy centered tiles
   return Matrix4.multiply(enuMatrix, Matrix4.fromTranslation(translation), new Matrix4())
 }
+
+export function georeferencedPointCloudMatrix(location, extras, analysis, registration = null) {
+  if (location?.status !== 'located' || !Array.isArray(location.source_to_world) || location.source_to_world.length !== 16 || !location.source_to_world.every(Number.isFinite)) throw new Error('点云缺少有效的全球定位变换。')
+  let matrix = Matrix4.fromArray(location.source_to_world, 0, new Matrix4())
+  if (registration) matrix = Matrix4.multiply(matrix, Matrix4.fromRowMajorArray(registration.flat(), new Matrix4()), new Matrix4())
+  if (extras?.coordinateMode !== 'source_cartesian') matrix = Matrix4.multiply(matrix, Matrix4.fromTranslation(sourceCenterMeters(extras, analysis)), new Matrix4())
+  return matrix
+}

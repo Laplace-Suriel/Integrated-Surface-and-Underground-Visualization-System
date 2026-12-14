@@ -6,12 +6,18 @@
     :fps="perfStats.fps" :frame-ms="perfStats.frameMs" :tool-active="anyToolActive"
     :measurement="measurementSummary"
     :registration-preview="!!appliedRegistrationId"
+    :free-browse="freeBrowseActive" :browse-captured="browseCaptured" :browse-drag-mode="browseDragMode" :browse-speed="browseSpeed"
+    :underground-view="undergroundView" :terrain-status="terrainStatus"
     :active-tool="isMeasuring ? 'measure' : isDrawingClip ? 'clip' : isVolumeMeasuring ? 'volume' : ''"
     :active-panel="pointCloudInfoVisible ? 'info' : panelVisible ? 'layers' : 'overview'"
     @action="handleDashboardAction" @view="setDashboardView"
     @toggle-layer="handleToggleLayer" @select-layer="onSelectLayer"
+    @browse-speed="setBrowseSpeed"
   >
-    <template #scene><div id="cesiumContainer" ref="cesiumContainer"></div></template>
+    <template #scene>
+      <div id="cesiumContainer" ref="cesiumContainer"></div>
+      <div v-if="modeTransitioning" class="mode-transition" aria-hidden="true"></div>
+    </template>
   </DashboardScreen>
 
   <ControlPanel v-show="panelVisible" class="dashboard-layer-panel"
@@ -34,21 +40,19 @@
     @zoom-to-layer="handleZoomToLayer"
     @show-layer-props="handleShowLayerProps"
     @update-layer-point-size="handleUpdateLayerPointSize"
+    @update-layer-appearance="handleUpdateLayerAppearance"
   />
-
-  <!-- ── 模式切换过渡遮罩 ── -->
-  <div v-if="modeTransitioning" class="mode-transition"></div>
 
   <LogBar ref="logBarRef" :logs="logs" />
 
   <input ref="fileInputRef" type="file"
-    accept=".las,.laz,.pcd,.ply,.xyz,.txt,.csv,.obj,.glb,.zip,.tif,.tiff,.geotiff"
+    :accept="ASSET_FILE_ACCEPT"
     @change="onFileSelectAndUpload" hidden :disabled="isUploading" />
 
-  <LocalAssets v-if="assetPanelVisible" :assets="localAssets" :loading="localAssetsLoading"
+  <LocalAssets v-if="assetPanelVisible" :mode="assetPanelMode" :assets="localAssets" :loading="localAssetsLoading"
     :error="localAssetsError" :jobs="uploadQueue" :uploading="isUploading" v-model:unit="uploadUnit"
-    @close="assetPanelVisible = false" @refresh="listLocalAssets" @choose-file="fileInputRef?.click()"
-    @load="loadLocalAsset" @remove="removeLocalAsset" />
+    @close="assetPanelVisible = false" @refresh="listLocalAssets" @choose-file="chooseUploadFile"
+    @load="loadLocalAsset" @remove="removeLocalAsset" @location="saveAssetLocation" />
 
   <RegistrationPanel v-if="registrationVisible" :assets="localAssets" :history="registrationHistory"
     :job="registrationJob" :busy="registrationBusy" :loading="localAssetsLoading"
@@ -56,18 +60,29 @@
     @close="registrationVisible = false" @refresh="refreshRegistrations" @start="startRegistration"
     @select="selectRegistration" @apply="applyRegistration" @reset="resetRegistrationPreview" />
 
+  <ControlPointsPanel v-show="controlPointsVisible" :targets="controlPointTargets" :groups="controlPointGroups"
+    :selected-target-id="selectedLayerId" :scene-error="controlPointError" @close="controlPointsVisible = false"
+    @import="addControlPoints" @style="updateControlPointStyle" @remove="removeControlPoints" @focus="focusControlPoints" />
+
+  <ReconstructionPanel v-if="reconstructionVisible" :assets="localAssets" :history="reconstructionHistory" :job="reconstructionJob"
+    :busy="reconstructionBusy" :loading="localAssetsLoading" :applying="reconstructionApplying" :error="reconstructionError"
+    :selected-asset-id="/^tileset-\d+$/.test(selectedLayerId || '') ? Number(selectedLayerId.slice(8)) : undefined"
+    @close="reconstructionVisible = false" @refresh="refreshReconstructions" @start="startReconstruction"
+    @select="selectReconstruction" @load="loadReconstruction" />
+
   <GoafVolumePanel v-show="goafVolumeVisible" :visible="goafVolumeVisible"
-    :selected-asset-id="selectedLayerId?.startsWith('tileset-') ? Number(selectedLayerId.slice(8)) : undefined"
+    :selected-asset-id="/^tileset-\d+$/.test(selectedLayerId || '') ? Number(selectedLayerId.slice(8)) : undefined"
     @close="goafVolumeVisible = false" @load="loadLocalAsset" />
 
   <!-- ── 设置弹出面板 ── -->
   <div v-if="settingsPanelVisible" class="settings-panel">
     <div class="settings-panel-header">
       <span class="settings-panel-title">设置</span>
-      <button class="settings-panel-close" @click="settingsPanelVisible = false" title="关闭">✕</button>
+      <button class="settings-panel-close" @click="settingsPanelVisible = false" title="关闭场景设置" aria-label="关闭场景设置">✕</button>
     </div>
     <div class="settings-panel-section">
-      <div class="settings-panel-subtitle">ENU 原点设置</div>
+      <div class="settings-panel-subtitle">数据地理基准（ENU 原点）</div>
+      <div class="settings-panel-hint">LAS/LAZ 有完整坐标系时自动定位；缺少定义时在「本地数据」设置源 EPSG。未定位数据仅在局部视图展示。这里的 ENU 原点只用于局部预览，高程仍需与地形统一。</div>
       <div class="settings-panel-enu">
         <div class="settings-panel-enu-row">
           <label class="settings-panel-enu-label">经度 (Lon)</label>
@@ -85,8 +100,17 @@
       </div>
     </div>
     <div class="settings-panel-section">
-      <div class="settings-panel-subtitle">本地场景数据</div>
-      <div class="settings-panel-hint">全球视图使用本地椭球底面。需要实景地形时，请从本地数据管理上传 DEM GeoTIFF；当前不连接全球在线地形或影像服务。</div>
+      <div class="settings-panel-subtitle">全球地形与地下透视</div>
+      <div class="settings-panel-enu-row"><label class="settings-panel-enu-label">天地图 Key</label><input class="settings-panel-enu-input" type="password" v-model.trim="tiandituKey" placeholder="已配置后端 Key 时可留空" autocomplete="off" /></div>
+      <div class="settings-panel-enu-row"><label class="settings-panel-enu-label">地形</label><select class="settings-panel-enu-input" v-model="terrainSource" @change="applyTerrainSource"><option value="ellipsoid">椭球底面</option><option value="tianditu">天地图 DEM</option><option v-if="exampleAnchor" value="example">合成示例 DEM</option></select></div>
+      <button class="settings-panel-apply-btn" @click="enableTianditu">连接天地图 DEM 与影像</button>
+      <div class="settings-panel-hint" role="status">{{ terrainStatus }}</div>
+      <label class="settings-panel-hint"><input type="checkbox" v-model="undergroundView" @change="applyUndergroundView" /> 地下透视（地表半透明）</label>
+      <div class="settings-panel-enu-row" v-if="undergroundView"><label class="settings-panel-enu-label">地表透明度</label><input type="range" min="0" max="0.8" step="0.05" v-model.number="groundAlpha" @input="applyUndergroundView" /></div>
+      <div class="settings-panel-hint">普通模式按地形遮挡地下数据；开启透视可同时观察地上和地下结构。</div>
+      <button class="settings-panel-apply-btn" :disabled="sceneExampleBusy" @click="loadSceneExamples">{{ sceneExampleBusy ? '正在生成与加载…' : '生成并加载地上 / 地下示例' }}</button>
+      <div class="settings-panel-hint">{{ sceneExampleStatus || '合成建筑、地下约 25 m 弯曲隧道与竖井，共用同一地理基准。' }}</div>
+      <button class="settings-panel-apply-btn" @click="showGlobe">返回地球总览</button>
     </div>
     <div class="settings-panel-section">
       <div class="settings-panel-subtitle">瓦片显示精度</div>
@@ -140,11 +164,20 @@ import DashboardScreen from './components/DashboardScreen.vue'
 import LocalAssets from './components/LocalAssets.vue'
 import RegistrationPanel from './components/RegistrationPanel.vue'
 import GoafVolumePanel from './components/GoafVolumePanel.vue'
+import ReconstructionPanel from './components/ReconstructionPanel.vue'
+import ControlPointsPanel from './components/ControlPointsPanel.vue'
+import { controlPointSourceFrame, controlPointPositions } from './utils/controlPoints.js'
 import { backendJson, uploadLocalFile } from './services/localBackend.js'
+import { ASSET_FILE_ACCEPT, validateAssetFile } from './utils/assetCategories.js'
 import { validateUploadSize } from './services/uploadLimits.js'
 import { createPlanarClipVolume, createPlanarClipCollection } from './utils/planarClipping.js'
-import { sourceCenterMeters, pointCloudModelMatrix } from './utils/pointCloudPlacement.js'
+import { sourceCenterMeters, pointCloudModelMatrix, georeferencedPointCloudMatrix } from './utils/pointCloudPlacement.js'
 import { outlierRatioText } from './utils/outlierMetrics.js'
+import { orbitCameraAroundCenter, resolveOrbitSphere } from './utils/cameraOrbit.js'
+import { zoomCameraToSphere } from './utils/cameraZoom.js'
+import { createFreeBrowse } from './utils/freeBrowse.js'
+import { TiandituTerrainProvider, createExampleTerrain, flatTerrainProvider } from './utils/globalTerrain.js'
+import { applyCollectionAppearance, elevationColor, heightRange, sourceElevationRange, pointCloudTileStyle, defaultPointCloudDetail, configurePointCloudRendering } from './utils/pointCloudAppearance.js'
 
 const cesiumContainer = ref(null)
 const logs = ref([])
@@ -228,9 +261,24 @@ function updatePerfEachFrame() {
 
 let viewer = null
 let flatTerrain = null
+const tiandituKey = ref('')
+const terrainSource = ref('ellipsoid')
+const terrainStatus = ref('全球视图使用椭球底面，等待连接天地图。')
+const undergroundView = ref(false)
+const groundAlpha = ref(0.3)
+const sceneExampleBusy = ref(false)
+const sceneExampleStatus = ref('')
+const exampleAnchor = ref(null)
+let terrainGeneration = 0
+let terrainFailureNotified = false
+let globeStartedAt = 0
+let tiandituAnnotation = null
+let globalCameraMoving = false
 let enuMatrix = null
 let enuOrigin = null
 let pointCloudDisplayReference = null
+let defaultPointSourceFrame = null
+let defaultPointLocated = false
 let pointCloudPrimitive = null
 let demPrimitive = null
 let lasPrimitive = null
@@ -240,21 +288,14 @@ let pcdPrimitive = null
 let middleOrbitHandler = null
 // 注意：该 Cesium 版本的 ScreenSpaceEventHandler 不派发鼠标 DRAG 事件，
 // 只能自己用 MIDDLE_DOWN + MOUSE_MOVE + MIDDLE_UP 组合实现中键拖拽。
-const middleOrbitState = { active: false, lastX: 0, lastY: 0 }
-const middleOrbitScratch = {
-  offset: new Cesium.Cartesian3(),
-  up: new Cesium.Cartesian3(),
-  direction: new Cesium.Cartesian3(),
-  right: new Cesium.Cartesian3(),
-  newPosition: new Cesium.Cartesian3(),
-  yawAxis: new Cesium.Cartesian3(),
-  pitchAxis: new Cesium.Cartesian3(),
-  enu: new Cesium.Matrix4(),
-  yawQuaternion: new Cesium.Quaternion(),
-  pitchQuaternion: new Cesium.Quaternion(),
-  yawMatrix: new Cesium.Matrix3(),
-  pitchMatrix: new Cesium.Matrix3()
-}
+const middleOrbitState = { active: false, lastX: 0, lastY: 0, center: null }
+const localZoomState = { dragging: false, lastY: 0 }
+const freeBrowseActive = ref(false)
+const browseCaptured = ref(false)
+const browseDragMode = ref(false)
+const browseSpeed = ref(3)
+let disposeFreeBrowse = null
+let orbitTarget = { layerId: null, all: false }
 
 const panelVisible = ref(false)
 const pointCloudVisible = ref(true)
@@ -279,11 +320,207 @@ const tilesetLoading = ref(false)
 const localAssets = ref([])
 const localAssetsError = ref('')
 const uploadUnit = ref('m')
+let fileSelection = null
 const backendController = new AbortController()
 const pollTimers = new Set()
 const localAssetsLoading = ref(false)
 const assetPanelVisible = ref(false)
+const assetPanelMode = ref('browse')
+const controlPointsVisible = ref(false)
+const controlPointGroups = ref([])
+const controlPointError = ref('')
+let controlPointSequence = 0
+const controlPointTargets = computed(() => [
+  ...(pointCloudLoaded.value && pointCloudIsDefault.value ? [{ id: 'point-cloud', name: defaultCloud.value?.filename || '默认点云', unit: defaultCloud.value?.analysis?.coordinate_unit || 'm' }] : []),
+  ...tilesets.value.filter(ts => ts.kind === 'point_cloud').map(ts => ({ id: `tileset-${ts.assetId}`, name: ts.name, unit: ts.primitive.extras?.sourceUnit || ts.analysis?.coordinate_unit || 'm' }))
+])
+
+function controlPointTargetFrame(id) {
+  if (id === 'point-cloud' && defaultPointSourceFrame) return Cesium.Matrix4.clone(defaultPointSourceFrame)
+  const ts = tilesets.value.find(item => `tileset-${item.assetId}` === id)
+  if (!ts || ts.kind !== 'point_cloud') throw new Error('对应点云已移除，请加载点云后重新选择。')
+  return controlPointSourceFrame(ts.primitive, ts.analysis)
+}
+
+async function addControlPoints(options) {
+  controlPointError.value = ''
+  let source
+  try {
+    if (!viewer) throw new Error('三维场景尚未就绪。')
+    const target = controlPointTargets.value.find(item => item.id === options.targetId)
+    if (!target) throw new Error('请先加载并选择对应点云。')
+    const frame = controlPointTargetFrame(options.targetId)
+    const positions = controlPointPositions(options.points, options, frame)
+    const id = `control-points-${++controlPointSequence}`
+    source = new Cesium.CustomDataSource(options.name)
+    const color = Cesium.Color.fromCssColorString('#ffca55')
+    positions.forEach((position, index) => {
+      const point = options.points[index]
+      source.entities.add({ id: `${id}-${index}`, name: point.name, position,
+        properties: { controlPointGroup: id, controlPointIndex: index },
+        point: { color, pixelSize: 10, outlineColor: Cesium.Color.BLACK, outlineWidth: 2, disableDepthTestDistance: Number.POSITIVE_INFINITY },
+        label: { text: point.name, show: options.showLabels, font: '14px Microsoft YaHei', fillColor: color,
+          outlineColor: Cesium.Color.BLACK, outlineWidth: 3, style: Cesium.LabelStyle.FILL_AND_OUTLINE,
+          pixelOffset: new Cesium.Cartesian2(12, -15), horizontalOrigin: Cesium.HorizontalOrigin.LEFT,
+          showBackground: true, backgroundColor: Cesium.Color.fromCssColorString('#081827cc'), disableDepthTestDistance: Number.POSITIVE_INFINITY }
+      })
+    })
+    if (positions.length > 1) source.entities.add({ id: `${id}-line`, polyline: {
+      positions, width: 2, material: color.withAlpha(.85), depthFailMaterial: color.withAlpha(.85), show: options.showLine, arcType: Cesium.ArcType.NONE
+    } })
+    await viewer.dataSources.add(source)
+    source.show = isDataMode.value || controlPointTargetLocated(options.targetId)
+    const sphere = Cesium.BoundingSphere.fromPoints(positions)
+    sphere.radius = Math.max(2, sphere.radius)
+    controlPointGroups.value.push({ ...options, id, targetName: target.name, visible: true,
+      points: markRaw(options.points), positions: markRaw(positions), source: markRaw(source), sphere: markRaw(sphere), frame: markRaw(frame) })
+    selectLayer(id)
+    const targetSphere = getLayerSphere(options.targetId)
+    if (targetSphere && Cesium.Cartesian3.distance(sphere.center, targetSphere.center) > sphere.radius + targetSphere.radius * 3) {
+      controlPointError.value = '控制点距离点云较远，请核对坐标系、单位及源表列映射。可使用“聚焦全部”检查控制点位置。'
+      log(controlPointError.value, 'warn')
+    }
+    viewer.scene.requestRender()
+    log(`已添加 ${options.points.length} 个导线控制点：${options.name}`, 'success')
+  } catch (error) {
+    if (source && !controlPointGroups.value.some(group => group.source === source)) viewer?.dataSources.remove(source, true)
+    controlPointError.value = error.message
+  }
+}
+
+function syncControlPointFrames() {
+  for (const group of controlPointGroups.value) {
+    const frame = controlPointTargetFrame(group.targetId)
+    if (Cesium.Matrix4.equals(frame, group.frame)) continue
+    const positions = controlPointPositions(group.points, group, frame)
+    positions.forEach((position, index) => group.source.entities.getById(`${group.id}-${index}`).position.setValue(position))
+    const line = group.source.entities.getById(`${group.id}-line`)
+    if (line) line.polyline.positions = positions
+    group.positions = markRaw(positions)
+    group.frame = markRaw(frame)
+    group.sphere = markRaw(Cesium.BoundingSphere.fromPoints(positions))
+    group.sphere.radius = Math.max(2, group.sphere.radius)
+  }
+  viewer?.scene.requestRender()
+}
+
+function updateControlPointStyle({ id, visible, showLabels, showLine }) {
+  const group = controlPointGroups.value.find(item => item.id === id)
+  if (!group) return
+  if (typeof visible === 'boolean') group.visible = visible
+  group.source.show = group.visible && (isDataMode.value || controlPointTargetLocated(group.targetId))
+  if (typeof showLabels === 'boolean') {
+    group.showLabels = showLabels
+    for (const entity of group.source.entities.values) if (entity.label) entity.label.show = showLabels
+  }
+  if (typeof showLine === 'boolean') {
+    group.showLine = showLine
+    const line = group.source.entities.getById(`${id}-line`)
+    if (line) line.polyline.show = showLine
+  }
+  viewer?.scene.requestRender()
+}
+
+function controlPointTargetLocated(id) {
+  const ts = tilesets.value.find(ts => `tileset-${ts.assetId}` === id)
+  return id === 'point-cloud' ? defaultPointLocated : !!(ts?.located || ts?.isExample)
+}
+
+function removeControlPoints(id) {
+  const group = controlPointGroups.value.find(item => item.id === id)
+  if (!group) return
+  viewer?.dataSources.remove(group.source, true)
+  controlPointGroups.value = controlPointGroups.value.filter(item => item.id !== id)
+  if (selectedLayerId.value === id) selectLayer(null)
+  viewer?.scene.requestRender()
+}
+
+function removeTargetControlPoints(targetId) {
+  for (const group of [...controlPointGroups.value]) if (group.targetId === targetId) removeControlPoints(group.id)
+}
+
+async function focusControlPoints({ id, index }) {
+  const group = controlPointGroups.value.find(item => item.id === id)
+  if (!group) return
+  ensureLayerDisplayMode(id)
+  updateControlPointStyle({ id, visible: true })
+  selectLayer(id)
+  const sphere = Number.isInteger(index) && group.positions[index]
+    ? new Cesium.BoundingSphere(group.positions[index], 5) : group.sphere
+  await focusLoadedData(sphere)
+}
 const registrationVisible = ref(false)
+const reconstructionVisible = ref(false)
+const reconstructionHistory = ref([])
+const reconstructionJob = ref(null)
+const reconstructionBusy = ref(false)
+const reconstructionApplying = ref(false)
+const reconstructionError = ref('')
+let reconstructionPollTimer = null
+
+async function refreshReconstructions() {
+  reconstructionError.value = ''
+  await listLocalAssets()
+  try {
+    const { items } = await backendJson('/api/reconstructions', { signal: backendController.signal })
+    reconstructionHistory.value = items
+    const active = items.find(job => ['QUEUED', 'PROCESSING'].includes(job.status))
+    if (active) { reconstructionJob.value = active; reconstructionBusy.value = true; void pollReconstruction(active.id) }
+    else if (!reconstructionJob.value) reconstructionJob.value = items[0] || null
+  } catch (error) { if (error.name !== 'AbortError') reconstructionError.value = error.message }
+}
+
+async function startReconstruction(parameters) {
+  if (reconstructionBusy.value) return
+  reconstructionBusy.value = true
+  reconstructionError.value = ''
+  try {
+    const job = await backendJson('/api/reconstructions', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(parameters), signal: backendController.signal })
+    reconstructionJob.value = job
+    reconstructionHistory.value = [job, ...reconstructionHistory.value].slice(0, 20)
+    void pollReconstruction(job.id)
+  } catch (error) { reconstructionBusy.value = false; if (error.name !== 'AbortError') reconstructionError.value = error.message }
+}
+
+async function pollReconstruction(id) {
+  clearTimeout(reconstructionPollTimer)
+  try {
+    const job = await backendJson(`/api/reconstructions/${id}`, { signal: backendController.signal })
+    reconstructionJob.value = job
+    reconstructionHistory.value = reconstructionHistory.value.map(item => item.id === id ? job : item)
+    if (['QUEUED', 'PROCESSING'].includes(job.status)) reconstructionPollTimer = setTimeout(() => pollReconstruction(id), 1000)
+    else {
+      reconstructionBusy.value = false
+      if (job.status === 'COMPLETE') {
+        await listLocalAssets()
+        log(`泊松重建完成：${job.result.triangle_count.toLocaleString()} 个三角面，模型已保存。`, 'success')
+      } else reconstructionError.value = job.error || '重建失败'
+    }
+  } catch (error) { reconstructionBusy.value = false; if (error.name !== 'AbortError') reconstructionError.value = error.message }
+}
+
+function selectReconstruction(id) {
+  reconstructionJob.value = reconstructionHistory.value.find(item => item.id === id) || null
+  reconstructionError.value = ''
+}
+
+async function loadReconstruction(job) {
+  if (!job.result || reconstructionApplying.value) return
+  reconstructionApplying.value = true
+  reconstructionError.value = ''
+  try {
+    const source = localAssets.value.find(asset => asset.id === job.result.source_asset_id)
+    if (source) {
+      await loadLocalAsset(source)
+      if (localAssetsError.value) throw new Error(localAssetsError.value)
+    }
+    const model = await backendJson(`/api/assets/${job.result.model_asset_id}`, { signal: backendController.signal })
+    await loadLocalAsset(model)
+    if (localAssetsError.value) throw new Error(localAssetsError.value)
+  } catch (error) { if (error.name !== 'AbortError') reconstructionError.value = error.message }
+  finally { reconstructionApplying.value = false }
+}
 const goafVolumeVisible = ref(false)
 const registrationHistory = ref([])
 const registrationJob = ref(null)
@@ -294,11 +531,10 @@ const appliedRegistrationId = ref(null)
 let registrationPollTimer = null
 
 function toggleAssetPanel() {
-  assetPanelVisible.value = !assetPanelVisible.value
-  // 打开面板时自动拉取一次 Assets 列表
-  if (assetPanelVisible.value && localAssets.value.length === 0) {
-    listLocalAssets()
-  }
+  const close = assetPanelVisible.value && assetPanelMode.value === 'browse'
+  assetPanelMode.value = 'browse'
+  assetPanelVisible.value = !close
+  if (!close) void listLocalAssets()
 }
 
 const uploadQueue = ref([])
@@ -306,16 +542,23 @@ const isUploading = ref(false)
 const fileInputRef = ref(null)
 
 function triggerFileUpload() {
-  if (isUploading.value) return
+  assetPanelMode.value = 'upload'
   assetPanelVisible.value = true
-  void listLocalAssets()
 }
 
 function onFileSelectAndUpload(e) {
   const file = e.target.files[0]
   if (!file) return
   e.target.value = ''
-  uploadToBackend(file)
+  const selection = fileSelection
+  fileSelection = null
+  if (selection) uploadToBackend(file, selection)
+}
+
+function chooseUploadFile() {
+  if (isUploading.value) return
+  fileSelection = { unit: uploadUnit.value }
+  fileInputRef.value?.click()
 }
 
 
@@ -334,6 +577,8 @@ const localPointSizes = ref({
   las: DEFAULT_POINT_SIZE,
   pcd: DEFAULT_POINT_SIZE
 })
+const localPointAppearance = ref({})
+const pointCollectionMetadata = new WeakMap()
 
 // ── 多边形裁剪状态 ──
 const isDrawingClip = ref(false)
@@ -411,7 +656,8 @@ function applyMaxScreenSpaceError() {
   maxScreenSpaceError.value = v
   // 应用到已加载的所有 3D Tiles
   for (const ts of tilesets.value) {
-    if (ts.primitive) ts.primitive.maximumScreenSpaceError = v
+    if (ts.kind === 'point_cloud') applyTilesetAppearance(ts)
+    else if (ts.primitive) ts.primitive.maximumScreenSpaceError = v
   }
   viewer?.scene?.requestRender?.()
   log(`瓦片显示精度已更新: ScreenSpaceError = ${v}`, 'success')
@@ -431,6 +677,13 @@ let lasBoundingSphere = null
 let pcdBoundingSphere = null
 let demBoundingSphere = null
 
+// Also updates when reselecting the same layer after a scene reset.
+// Background clicks retain the last viewing target.
+function selectLayer(layerId) {
+  selectedLayerId.value = layerId
+  if (getLayerSphere(layerId)) orbitTarget = { layerId, all: false }
+}
+
 function clampPointSize(value) {
   const parsed = Number(value)
   if (!Number.isFinite(parsed)) return DEFAULT_POINT_SIZE
@@ -447,11 +700,16 @@ function formatRadius(sphere) {
 
 function getPointSizeForLayer(id) {
   if (id?.startsWith('tileset-')) {
-    const assetId = parseInt(id.replace('tileset-', ''))
+    const assetId = tilesetId(id)
     const ts = tilesets.value.find(t => t.assetId === assetId)
     return ts?.pointSize ?? DEFAULT_POINT_SIZE
   }
   return localPointSizes.value[id] ?? DEFAULT_POINT_SIZE
+}
+
+function tilesetId(layerId) {
+  const value = layerId.replace('tileset-', '')
+  return /^\d+$/.test(value) ? Number(value) : value
 }
 
 function setLocalPointSize(id, pointSize) {
@@ -474,16 +732,74 @@ function applyPointSizeToCollection(collection, pointSize) {
   viewer?.scene?.requestRender?.()
 }
 
-function applyTilesetPointSize(ts) {
+function applyTilesetAppearance(ts) {
   if (!ts?.primitive) return
   try {
-    ts.primitive.style = new Cesium.Cesium3DTileStyle({
-      pointSize: clampPointSize(ts.pointSize)
-    })
+    ts.primitive.style = new Cesium.Cesium3DTileStyle(pointCloudTileStyle({
+      ...getPointAppearance(`tileset-${ts.assetId}`), pointSize: clampPointSize(ts.pointSize)
+    }, getTilesetElevation(ts)))
+    ts.primitive.colorBlendMode = Cesium.Cesium3DTileColorBlendMode.REPLACE
+    if (ts.kind === 'point_cloud') {
+      configurePointCloudRendering(ts.primitive, { ...getPointAppearance(`tileset-${ts.assetId}`),
+        pointSize: clampPointSize(ts.pointSize) }, maxScreenSpaceError.value)
+    }
     viewer?.scene?.requestRender?.()
   } catch (e) {
-    log('设置 3D Tiles 点大小失败（可能非点云 tileset）', 'warn')
+    log(`设置点云显示失败：${e.message}`, 'warn')
   }
+}
+
+function getTilesetElevation(ts) {
+  const baked = ts.primitive.extras?.colorMode === 'height_gradient'
+  if (baked) return { baked, range: sourceElevationRange(ts.analysis) }
+  const sphere = ts.primitive.boundingSphere
+  const matrix = Cesium.Transforms.eastNorthUpToFixedFrame(sphere.center)
+  return { baked: false, range: { min: -sphere.radius, max: sphere.radius }, origin: sphere.center,
+    up: Cesium.Matrix4.multiplyByPointAsVector(matrix, Cesium.Cartesian3.UNIT_Z, new Cesium.Cartesian3()) }
+}
+
+function getPointAppearance(id) {
+  if (id.startsWith('tileset-')) {
+    const ts = tilesets.value.find(item => `tileset-${item.assetId}` === id)
+    const elevation = ts && getTilesetElevation(ts)
+    return { colorMode: ts?.colorMode || (elevation?.baked ? 'elevation' : 'original'),
+      pointColor: ts?.pointColor || '#4cdbca', elevationRange: elevation?.range,
+      canEditRendering: ts?.kind === 'point_cloud',
+      fullDetail: ts?.fullDetail ?? defaultPointCloudDetail(ts?.analysis?.valid_point_count),
+      depthEnhancement: ts?.depthEnhancement ?? true,
+      elevationLabel: elevation?.baked ? '源 Z 高程（m）' : '相对高程（m）' }
+  }
+  const collection = { 'point-cloud': pointCloudPrimitive, las: lasPrimitive, pcd: pcdPrimitive }[id]
+  const metadata = collection && pointCollectionMetadata.get(collection)
+  return { colorMode: 'original', pointColor: '#4cdbca', ...localPointAppearance.value[id],
+    elevationRange: metadata?.range, elevationLabel: metadata?.label || 'Z 高程（m）' }
+}
+
+function handleUpdateLayerAppearance({ id, colorMode, pointColor, fullDetail, depthEnhancement }) {
+  const layer = layers.value.find(item => item.id === id)
+  if (!layer?.canEditPointSize) return
+  if (lastPickedFeature) {
+    lastPickedFeature.color = Cesium.Color.WHITE
+    lastPickedFeature = null
+  }
+  const current = getPointAppearance(id)
+  const next = { colorMode: ['original', 'solid', 'elevation'].includes(colorMode) ? colorMode : current.colorMode,
+    pointColor: /^#[0-9a-f]{6}$/i.test(pointColor || '') ? pointColor : current.pointColor }
+  if (id.startsWith('tileset-')) {
+    const ts = tilesets.value.find(item => `tileset-${item.assetId}` === id)
+    if (ts.kind === 'point_cloud') {
+      if (typeof fullDetail === 'boolean') ts.fullDetail = fullDetail
+      if (typeof depthEnhancement === 'boolean') ts.depthEnhancement = depthEnhancement
+    }
+    Object.assign(ts, next)
+    applyTilesetAppearance(ts)
+  } else {
+    localPointAppearance.value = { ...localPointAppearance.value, [id]: next }
+    const collection = { 'point-cloud': pointCloudPrimitive, las: lasPrimitive, pcd: pcdPrimitive }[id]
+    const metadata = collection && pointCollectionMetadata.get(collection)
+    if (metadata) applyCollectionAppearance(collection, metadata, { ...next, pointSize: getPointSizeForLayer(id) })
+  }
+  viewer?.scene.requestRender()
 }
 
 // 各图层类型对应的标识颜色（用于图层勾选框的勾）
@@ -510,6 +826,7 @@ const layers = computed(() => {
       detail: pointCloudIsDefault.value ? `预览 ${formatCount(pointCount.value)} / 源 ${formatCount(defaultCloud.value.analysis.valid_point_count)} 点` : `${formatCount(pointCount.value)} 点`,
       indent: false,
       canEditPointSize: true,
+      ...getPointAppearance('point-cloud'),
       pointSize,
       attributes: buildAttributes([
         { label: '类型', value: pointCloudIsDefault.value ? '默认点云' : '文本点云' },
@@ -520,11 +837,11 @@ const layers = computed(() => {
           { label: '离群点比例', value: outlierRatioText(defaultCloud.value.analysis) },
           { label: '主轴跨度', value: `${defaultCloud.value.analysis.principal_axis_span_m.toFixed(2)} m（长度参考）` },
           { label: 'Z 向高差', value: `${defaultCloud.value.analysis.dimensions_m.z.toFixed(2)} m` },
-          { label: '展示位置', value: '重心平移至局部原点（非地理定位）' },
+          { label: '展示位置', value: defaultPointLocated ? '按文件坐标系定位' : '未定位 · 局部原点预览' },
           { label: '数据来源', value: defaultCloud.value.is_demo ? '合成演示数据' : 'point_clouds 目录' }
         ] : []),
         { label: '半径', value: formatRadius(pcBoundingSphere) },
-        { label: 'Point size', value: `${pointSize}px` }
+        { label: '点大小', value: `${pointSize}px` }
       ])
     })
   }
@@ -539,12 +856,13 @@ const layers = computed(() => {
       detail: `${formatCount(lasCount.value)} 点`,
       indent: false,
       canEditPointSize: true,
+      ...getPointAppearance('las'),
       pointSize,
       attributes: buildAttributes([
         { label: '类型', value: 'LAS 点云' },
         { label: '点数', value: formatCount(lasCount.value) },
         { label: '半径', value: formatRadius(lasBoundingSphere) },
-        { label: 'Point size', value: `${pointSize}px` }
+        { label: '点大小', value: `${pointSize}px` }
       ])
     })
   }
@@ -559,12 +877,13 @@ const layers = computed(() => {
       detail: `${formatCount(pcdCount.value)} 点`,
       indent: false,
       canEditPointSize: true,
+      ...getPointAppearance('pcd'),
       pointSize,
       attributes: buildAttributes([
         { label: '类型', value: 'PCD 点云' },
         { label: '点数', value: formatCount(pcdCount.value) },
         { label: '半径', value: formatRadius(pcdBoundingSphere) },
-        { label: 'Point size', value: `${pointSize}px` }
+        { label: '点大小', value: `${pointSize}px` }
       ])
     })
   }
@@ -593,22 +912,34 @@ const layers = computed(() => {
       type: 'tileset',
       color: LAYER_TYPE_COLORS.tileset,
       visible: ts.visible,
-      detail: `本地数据 #${ts.assetId}`,
+      detail: ts.isExample ? '合成示例 · WGS84/ENU' : ts.kind === 'point_cloud' ? ts.located ? '已定位' : '未定位 · 局部显示' : `本地数据 #${ts.assetId}`,
       indent: false,
       canEditPointSize: !ts.meshInfo,
+      ...(!ts.meshInfo ? getPointAppearance(`tileset-${ts.assetId}`) : {}),
       pointSize,
       attributes: buildAttributes([
         { label: '类型', value: '3D Tiles' },
-        { label: '本地数据 ID', value: ts.assetId },
+        { label: ts.isExample ? '示例 ID' : '本地数据 ID', value: ts.assetId },
+        ...(ts.kind === 'point_cloud' ? [{ label: '全球定位', value: ts.located ? ts.georeference?.crs_name || '地理锚点' : '未定位（缺少源坐标系）' },
+          ...(ts.georeference?.note ? [{ label: '定位备注', value: ts.georeference.note }] : []),
+          ...(ts.georeference?.status === 'located' ? [{ label: '经纬度', value: `${ts.georeference.longitude.toFixed(6)}°, ${ts.georeference.latitude.toFixed(6)}°` }] : [])] : []),
         ...(ts.analysis ? [{ label: '源文件点数', value: formatCount(ts.analysis.point_count) },
           { label: '离群点比例', value: outlierRatioText(ts.analysis) },
-          { label: '主轴跨度', value: `${ts.analysis.principal_axis_span_m.toFixed(2)} m（长度参考）` }] : []),
+          { label: '主轴跨度', value: `${ts.analysis.principal_axis_span_m?.toFixed(2) ?? '--'} m（长度参考）` }] : []),
         ...(ts.meshInfo ? [{ label:'数据类型',value:'三角网格' }, { label:'顶点数',value:formatCount(ts.meshInfo.vertex_count) },
           { label:'三角面数',value:formatCount(ts.meshInfo.triangle_count) }] : []),
         { label: '半径', value: formatRadius(ts.boundingSphere) },
-        { label: 'Point size', value: `${pointSize}px` }
+        { label: '点大小', value: `${pointSize}px` }
       ])
     })
+  }
+  for (const group of controlPointGroups.value) {
+    all.push({ id: group.id, name: `控制点 · ${group.name}`, type: 'control-points', color: '#ffca55', visible: group.visible,
+      detail: `${group.points.length} 点`, canEditPointSize: false,
+      attributes: buildAttributes([{ label: '类型', value: '导线控制点' }, { label: '点数', value: group.points.length },
+        { label: '对应点云', value: group.targetName }, { label: '源单位', value: group.unit },
+        { label: '点名标注', value: group.showLabels ? '显示' : '隐藏' },
+        { label: '导线', value: group.showLine ? '显示（按文件顺序）' : '隐藏' }]) })
   }
   // 为每个裁剪区域添加子图层（两部分：segmented/remaining），始终显示在列表中
   for (const cr of clipRegions.value) {
@@ -651,6 +982,7 @@ const layers = computed(() => {
 })
 
 function handleToggleLayer({ id, visible }) {
+  if (id.startsWith('control-points-')) { updateControlPointStyle({ id, visible }); return }
   if (id === 'point-cloud') togglePointCloud(visible)
   else if (id === 'las') toggleLas(visible)
   else if (id === 'pcd') togglePcd(visible)
@@ -671,15 +1003,17 @@ function handleUpdateLayerPointSize({ id, pointSize }) {
     setLocalPointSize(id, nextSize)
     applyPointSizeToCollection(pcdPrimitive, nextSize)
   } else if (id.startsWith('tileset-')) {
-    const assetId = parseInt(id.replace('tileset-', ''))
+    const assetId = tilesetId(id)
     const ts = tilesets.value.find(t => t.assetId === assetId)
     if (!ts) return
     ts.pointSize = nextSize
-    applyTilesetPointSize(ts)
+    applyTilesetAppearance(ts)
   }
 }
 
 function handleDeleteLayer({ id }) {
+  if (id.startsWith('control-points-')) { removeControlPoints(id); return }
+  removeTargetControlPoints(id)
   if (id === 'point-cloud' && pointCloudPrimitive) {
     viewer.scene.primitives.remove(pointCloudPrimitive)
     pointCloudPrimitive = null; pointCloudLoaded.value = false; pointCount.value = 0; pcBoundingSphere = null
@@ -697,7 +1031,7 @@ function handleDeleteLayer({ id }) {
     demPrimitive = null; demLoaded.value = false; demGrid.value = ''; demBoundingSphere = null
     log('已删除 DEM 地形', 'info')
   } else if (id.startsWith('tileset-')) {
-    const assetId = parseInt(id.replace('tileset-', ''))
+    const assetId = tilesetId(id)
     const idx = tilesets.value.findIndex(ts => ts.assetId === assetId)
     if (idx !== -1) {
       const ts = tilesets.value[idx]
@@ -729,7 +1063,7 @@ function handleDeleteLayer({ id }) {
 }
 
 function onSelectLayer(layerId) {
-  selectedLayerId.value = layerId
+  selectLayer(layerId)
 
   // 清除 3D 拾取的高亮（从列表选中时）
   if (lastPickedFeature) {
@@ -739,8 +1073,8 @@ function onSelectLayer(layerId) {
 
   // 选择 tileset 图层时自动设为裁剪目标
   if (layerId && layerId.startsWith('tileset-')) {
-    const assetId = parseInt(layerId.replace('tileset-', ''))
-    clipTargetTilesetId.value = assetId
+    const assetId = tilesetId(layerId)
+      clipTargetTilesetId.value = assetId
     // 立即把裁剪迁移到新目标
     applyClipPolygonCollection()
   }
@@ -749,21 +1083,25 @@ function onSelectLayer(layerId) {
 /** 根据图层 id 取包围球（点云 / LAS / PCD / DEM / 3D Tiles） */
 function getLayerSphere(layerId) {
   if (!layerId) return null
+  if (layerId.startsWith('control-points-')) return controlPointGroups.value.find(group => group.id === layerId)?.sphere || null
   if (layerId === 'point-cloud') return pcBoundingSphere
   if (layerId === 'las') return lasBoundingSphere
   if (layerId === 'pcd') return pcdBoundingSphere
   if (layerId === 'dem') return demBoundingSphere
   if (layerId.startsWith('tileset-')) {
-    const assetId = parseInt(layerId.replace('tileset-', ''))
+    const assetId = tilesetId(layerId)
     const ts = tilesets.value.find(t => t.assetId === assetId)
-    return ts?.boundingSphere || null
+    return ts?.primitive.boundingSphere || null
   }
   return null
 }
 
 function handleZoomToLayer({ id }) {
+  stopFreeBrowse()
+  ensureLayerDisplayMode(id)
   const sphere = getLayerSphere(id)
   if (sphere) {
+    onSelectLayer(id)
     viewer.camera.flyToBoundingSphere(sphere, {
       duration: 1.5,
       offset: new Cesium.HeadingPitchRange(Cesium.Math.toRadians(0), Cesium.Math.toRadians(-60), sphere.radius * 3)
@@ -772,13 +1110,20 @@ function handleZoomToLayer({ id }) {
   }
 }
 
+function ensureLayerDisplayMode(id) {
+  const ts = tilesets.value.find(item => `tileset-${item.assetId}` === id)
+  const group = controlPointGroups.value.find(item => item.id === id)
+  const unlocated = id === 'point-cloud' ? !defaultPointLocated : group ? !controlPointTargetLocated(group.targetId) : (ts?.kind === 'point_cloud' || ts?.meshInfo?.reconstruction_method) && !ts.located
+  if (unlocated && !isDataMode.value) { isDataMode.value = true; applyDataMode(true) }
+}
+
 function handleShowLayerProps({ id }) {
   const nameMap = { 'point-cloud': '点云', 'las': 'LAS 点云', 'pcd': 'PCD 点云', 'dem': 'DEM 地形' }
   const countMap = { 'point-cloud': pointCount.value, 'las': lasCount.value, 'pcd': pcdCount.value }
 
   let info = ''
   if (id.startsWith('tileset-')) {
-    const assetId = parseInt(id.replace('tileset-', ''))
+    const assetId = tilesetId(id)
     const ts = tilesets.value.find(t => t.assetId === assetId)
     if (!ts) return
     info = `名称: ${ts.name} (Asset ${ts.assetId})`
@@ -836,6 +1181,7 @@ function localToWorld(localPos) {
 }
 
 function updateEnuOrigin(lon, lat, height) {
+  stopFreeBrowse()
   enuLon.value = lon
   enuLat.value = lat
   enuHeight.value = height
@@ -893,7 +1239,7 @@ onMounted(async () => {
   viewer.scene.globe.baseColor = Cesium.Color.fromCssColorString('#173d50')
   viewer.scene.globe.enableLighting = true
   viewer.scene.backgroundColor = Cesium.Color.fromCssColorString('#071521')
-  viewer.scene.globe.depthTestAgainstTerrain = false
+  viewer.scene.globe.depthTestAgainstTerrain = true
 
   // 太阳/月亮位置由场景时钟决定。时钟默认冻结在页面打开时刻，夜间打开会看不到太阳。
   // 固定到今天本地 16:00，保证全局模式随时能看到太阳。
@@ -902,24 +1248,25 @@ onMounted(async () => {
   viewer.clock.currentTime = Cesium.JulianDate.fromDate(dayTime)
 
   viewer.scene.camera.frustum.near = 0.01
-  viewer.scene.camera.frustum.far = 10000000
+  viewer.scene.camera.frustum.far = 1000000000
   viewer.scene.screenSpaceCameraController.minimumZoomDistance = 0.01
-  viewer.scene.screenSpaceCameraController.maximumZoomDistance = 10000000
+  viewer.scene.screenSpaceCameraController.maximumZoomDistance = 100000000
 
-  // 每帧按当前数据的半径自适应滚轮缩放速度
-  viewer.scene.postRender.addEventListener(updateWheelZoomEachFrame)
   // 每帧统计性能指标（FPS / 瓦片 / 内存 / 点数）
   viewer.scene.postRender.addEventListener(updatePerfEachFrame)
+  viewer.scene.preRender.addEventListener(updateAnnotationVisibility)
+  viewer.camera.moveStart.addEventListener(onGlobalCameraMoveStart)
+  viewer.camera.moveEnd.addEventListener(onGlobalCameraMoveEnd)
 
   enuOrigin = Cesium.Cartesian3.fromDegrees(enuLon.value, enuLat.value, enuHeight.value)
   enuMatrix = Cesium.Transforms.eastNorthUpToFixedFrame(enuOrigin)
 
-  const initPos = localToWorld([0, 0, 300])
+  globeStartedAt = performance.now()
   viewer.camera.setView({
-    destination: initPos,
+    destination: Cesium.Cartesian3.fromDegrees(enuLon.value, enuLat.value, 20000000),
     orientation: {
       heading: 0,
-      pitch: Cesium.Math.toRadians(-45),
+      pitch: Cesium.Math.toRadians(-90),
       roll: 0
     }
   })
@@ -928,9 +1275,9 @@ onMounted(async () => {
   log('原点: 116.397°E, 39.908°N, 50m', 'info')
   log('局部坐标 (x, y, z) = 东, 北, 高（米）', 'info')
 
-  // Both the catalog and default source use the local FastAPI backend.
+  // Start with the globe; catalog discovery does not load scene data.
   void listLocalAssets()
-  void loadDefaultPointCloud()
+  void initializeGlobalTerrain()
 
   // ── 日期时间 ──
   clockTimer = setInterval(() => { now.value = new Date() }, 1000)
@@ -938,8 +1285,16 @@ onMounted(async () => {
   // ── 初始化 3D 场景拾取 ──
   pickHandler = new Cesium.ScreenSpaceEventHandler(viewer.scene.canvas)
   pickHandler.setInputAction(function (movement) {
-    if (anyToolActive.value) return
+    if (anyToolActive.value || freeBrowseActive.value) return
     const pickedObject = viewer.scene.pick(movement.position)
+    const controlId = pickedObject?.id?.properties?.controlPointGroup?.getValue(viewer.clock.currentTime)
+    if (controlId) {
+      selectLayer(controlId)
+      const index = pickedObject.id.properties.controlPointIndex.getValue(viewer.clock.currentTime)
+      const point = controlPointGroups.value.find(group => group.id === controlId)?.points[index]
+      if (point) log(`控制点 ${point.name}：X=${point.x}，Y=${point.y}，Z=${point.z}`, 'info')
+      return
+    }
 
     // 恢复上一个 feature 的高亮
     if (lastPickedFeature) {
@@ -958,7 +1313,7 @@ onMounted(async () => {
       if (tileset) {
         const match = tilesets.value.find(ts => ts.primitive === tileset)
         if (match) {
-          selectedLayerId.value = `tileset-${match.assetId}`
+          selectLayer(`tileset-${match.assetId}`)
           clipTargetTilesetId.value = match.assetId
           // 拾取到新目标时立即迁移裁剪
           applyClipPolygonCollection()
@@ -967,10 +1322,10 @@ onMounted(async () => {
         }
       }
       // 有 feature 但没找到对应 tileset
-      selectedLayerId.value = null
+      selectLayer(null)
     } else {
       // 点击空白处 → 清除选中
-      selectedLayerId.value = null
+      selectLayer(null)
     }
   }, Cesium.ScreenSpaceEventType.LEFT_CLICK)
 
@@ -998,6 +1353,8 @@ onMounted(async () => {
 })
 
 onUnmounted(() => {
+  clearTimeout(reconstructionPollTimer)
+  stopFreeBrowse(false)
   clearTimeout(registrationPollTimer)
   backendController.abort()
   for (const timer of pollTimers) clearTimeout(timer)
@@ -1008,8 +1365,10 @@ onUnmounted(() => {
   }
   disposeMiddleOrbit()
   if (viewer?.scene?.postRender) {
-    viewer.scene.postRender.removeEventListener(updateWheelZoomEachFrame)
     viewer.scene.postRender.removeEventListener(updatePerfEachFrame)
+    viewer.scene.preRender.removeEventListener(updateAnnotationVisibility)
+    viewer.camera.moveStart.removeEventListener(onGlobalCameraMoveStart)
+    viewer.camera.moveEnd.removeEventListener(onGlobalCameraMoveEnd)
   }
   if (clipDrawHandler) {
     clipDrawHandler.destroy()
@@ -1039,7 +1398,7 @@ onUnmounted(() => {
 function togglePointCloud(visible) {
   pointCloudVisible.value = visible
   if (pointCloudPrimitive) {
-    pointCloudPrimitive.show = visible
+    pointCloudPrimitive.show = visible && (isDataMode.value || defaultPointLocated)
     log(visible ? '文本点云已显示' : '文本点云已隐藏', 'info')
   }
 }
@@ -1069,11 +1428,11 @@ function togglePcd(visible) {
 }
 
 function toggleTileset(layerId, visible) {
-  const assetId = parseInt(layerId.replace('tileset-', ''))
+  const assetId = tilesetId(layerId)
   const ts = tilesets.value.find(t => t.assetId === assetId)
   if (ts) {
     ts.visible = visible
-    ts.primitive.show = visible
+    ts.primitive.show = visible && (isDataMode.value || ts.located || ts.isExample || (ts.kind !== 'point_cloud' && !ts.meshInfo?.reconstruction_method))
     log(visible ? `3D Tiles ${ts.name} 已显示` : `3D Tiles ${ts.name} 已隐藏`, 'info')
   }
 }
@@ -1116,29 +1475,33 @@ async function loadDefaultPointCloud() {
     }
     if (payload.status === 'empty') {
       if (pointCloudIsDefault.value && pointCloudPrimitive) {
+        removeTargetControlPoints('point-cloud')
         viewer.scene.primitives.remove(pointCloudPrimitive)
         pointCloudPrimitive = null
         pointCloudLoaded.value = false
         pointCount.value = 0
         pcBoundingSphere = null
-        selectedLayerId.value = null
+        selectLayer(null)
       }
       pointCloudIsDefault.value = false
       defaultCloud.value = payload
       log(payload.message, 'info')
       return
     }
-    const worldPositions = localPositionsToWorld(payload.preview.points)
-    const zMin = payload.analysis.bounds.z.min
-    const zMax = payload.analysis.bounds.z.max
-    const colors = payload.preview.points.map(p => {
-      const sourceHeight = p[2] / ({ m: 1, cm: 0.01, mm: 0.001 }[payload.analysis.coordinate_unit]) + payload.analysis.centroid.z
-      const t = zMax > zMin ? Math.max(0, Math.min(1, (sourceHeight - zMin) / (zMax - zMin))) : 0.5
-      return t < 0.5
-        ? Cesium.Color.lerp(Cesium.Color.fromCssColorString('#407ec2'), Cesium.Color.fromCssColorString('#4cdbca'), t * 2, new Cesium.Color())
-        : Cesium.Color.lerp(Cesium.Color.fromCssColorString('#4cdbca'), Cesium.Color.fromCssColorString('#d1dba0'), (t - 0.5) * 2, new Cesium.Color())
-    })
-    const collection = createPointCollection(worldPositions, colors, getPointSizeForLayer('point-cloud'))
+    const scale = { m: 1, cm: 0.01, mm: 0.001 }[payload.analysis.coordinate_unit]
+    const center = new Cesium.Cartesian3(...['x', 'y', 'z'].map(axis => payload.analysis.centroid[axis] * scale))
+    defaultPointLocated = payload.georeference?.status === 'located'
+    defaultPointSourceFrame = defaultPointLocated ? Cesium.Matrix4.fromArray(payload.georeference.source_to_world)
+      : Cesium.Matrix4.multiply(enuMatrix, Cesium.Matrix4.fromTranslation(Cesium.Cartesian3.negate(center, new Cesium.Cartesian3())), new Cesium.Matrix4())
+    const previewFrame = Cesium.Matrix4.multiply(defaultPointSourceFrame, Cesium.Matrix4.fromTranslation(center), new Cesium.Matrix4())
+    const worldPositions = payload.preview.points.map(point => Cesium.Matrix4.multiplyByPoint(previewFrame, Cesium.Cartesian3.fromArray(point), new Cesium.Cartesian3()))
+    if (!defaultPointLocated) { isDataMode.value = true; applyDataMode(true) }
+    const heights = payload.preview.points.map(point => point[2] + payload.analysis.centroid.z * scale)
+    const range = sourceElevationRange(payload.analysis)
+    const colors = heights.map(height => elevationColor(height, range))
+    const collection = createPointCollection(worldPositions, colors, 'point-cloud',
+      payload.preview.points.map(point => point[2] + payload.analysis.centroid.z * scale),
+      sourceElevationRange(payload.analysis), '源 Z 高程（m）', 'elevation')
     if (pointCloudPrimitive) viewer.scene.primitives.remove(pointCloudPrimitive)
     pointCloudPrimitive = collection
     // Avoid storing the large preview array in Vue's reactive state.
@@ -1150,12 +1513,11 @@ async function loadDefaultPointCloud() {
     pointCloudVisible.value = true
     pointCount.value = worldPositions.length
     pointCloudLoaded.value = true
+    syncControlPointFrames()
     pcBoundingSphere = Cesium.BoundingSphere.fromPoints(worldPositions)
     dataBoundingSphere = pcBoundingSphere
-    selectedLayerId.value = 'point-cloud'
-    isDataMode.value = true
-    applyDataMode(true)
-    setDashboardView('reset')
+    selectLayer('point-cloud')
+    await focusLoadedData(pcBoundingSphere)
     log(`默认点云 ${payload.filename}：源文件 ${payload.analysis.point_count} 点，预览 ${worldPositions.length} 点${payload.is_demo ? '（合成演示数据）' : ''}`, 'success')
   } catch (cause) {
     if (cause.name !== 'AbortError') {
@@ -1179,11 +1541,11 @@ function removeOldPrimitive(name) {
   }
 }
 
-function createPointCollection(positions, colors, pixelSize) {
+function createPointCollection(positions, colors, layerId, heights, range = heightRange(heights), label = 'Z 高程（m）', defaultMode = 'original') {
   const collection = viewer.scene.primitives.add(
     new Cesium.PointPrimitiveCollection()
   )
-  const pointSize = clampPointSize(pixelSize)
+  const pointSize = getPointSizeForLayer(layerId)
   for (let i = 0; i < positions.length; i++) {
     collection.add({
       position: positions[i],
@@ -1193,6 +1555,12 @@ function createPointCollection(positions, colors, pixelSize) {
       disableDepthTestDistance: 0
     })
   }
+  const metadata = { colors, heights, range, label }
+  pointCollectionMetadata.set(collection, metadata)
+  if (!localPointAppearance.value[layerId]) {
+    localPointAppearance.value = { ...localPointAppearance.value, [layerId]: { colorMode: defaultMode, pointColor: '#4cdbca' } }
+  }
+  applyCollectionAppearance(collection, metadata, { ...getPointAppearance(layerId), pointSize })
   log(`已渲染 ${positions.length} 个点`, 'success')
   return collection
 }
@@ -1240,11 +1608,12 @@ async function loadPointCloud(file) {
   }
 
   const worldPositions = localPositionsToWorld(localPositions)
-  const gradientColors = generateGradientColors(worldPositions)
+  const gradientColors = generateGradientColors(localPositions)
 
   pointCloudPrimitive = createPointCollection(
     worldPositions,
-    worldPositions.map((_, i) => colors[i] || gradientColors[i])
+    worldPositions.map((_, i) => colors[i] || gradientColors[i]),
+    'point-cloud', localPositions.map(point => point[2])
   )
 
   pointCount.value = localPositions.length
@@ -1253,7 +1622,7 @@ async function loadPointCloud(file) {
   dataBoundingSphere = Cesium.BoundingSphere.fromPoints(worldPositions)
   pcBoundingSphere = dataBoundingSphere
   log(`点云范围: X[${detectRange(localPositions, 0)}] Y[${detectRange(localPositions, 1)}] Z[${detectRange(localPositions, 2)}`, 'info')
-  flyToData()
+  flyToData('point-cloud')
 }
 
 function detectRange(posArray, axis) {
@@ -1267,21 +1636,9 @@ function detectRange(posArray, axis) {
 }
 
 function generateGradientColors(positions) {
-  const heights = positions.map(p => Cesium.Cartesian3.magnitude(p)).sort((a, b) => a - b)
-  const minH = heights[0]
-  const maxH = heights[heights.length - 1]
-  const range = maxH - minH
-
-  return positions.map(p => {
-    const h = Cesium.Cartesian3.magnitude(p)
-    const t = range > 0 ? (h - minH) / range : 0.5
-    return new Cesium.Color(
-      0.2 + 0.8 * (1 - t),
-      0.2 + 0.8 * (1 - Math.abs(t - 0.5) * 2),
-      0.2 + 0.8 * t,
-      1.0
-    )
-  })
+  const heights = positions.map(point => point[2])
+  const range = heightRange(heights)
+  return heights.map(height => elevationColor(height, range))
 }
 
 async function loadDem(file) {
@@ -1408,7 +1765,7 @@ async function loadDem(file) {
   dataBoundingSphere = Cesium.BoundingSphere.fromPoints(worldPositions)
   demBoundingSphere = dataBoundingSphere
   log('DEM 地形网格已生成', 'success')
-  flyToData()
+  flyToData('dem')
 }
 
 function getElevationColor(t) {
@@ -1476,18 +1833,18 @@ async function loadLas(file) {
   removeOldPrimitive('las')
 
   const worldPositions = localPositionsToWorld(localPositions)
-  const gradientColors = generateGradientColors(worldPositions)
+  const gradientColors = generateGradientColors(localPositions)
   lasPrimitive = createPointCollection(
     worldPositions,
     worldPositions.map((_, i) => colors[i] || gradientColors[i]),
-    3
+    'las', localPositions.map(point => point[2])
   )
 
   lasCount.value = localPositions.length
   lasLoaded.value = true
   dataBoundingSphere = Cesium.BoundingSphere.fromPoints(worldPositions)
   lasBoundingSphere = dataBoundingSphere
-  flyToData()
+  flyToData('las')
 }
 
 async function loadPcd(file) {
@@ -1582,17 +1939,18 @@ async function loadPcd(file) {
   removeOldPrimitive('pcd')
 
   const worldPositions = localPositionsToWorld(localPositions)
-  const gradientColors = generateGradientColors(worldPositions)
+  const gradientColors = generateGradientColors(localPositions)
   pcdPrimitive = createPointCollection(
     worldPositions,
-    worldPositions.map((_, i) => colors[i] || gradientColors[i])
+    worldPositions.map((_, i) => colors[i] || gradientColors[i]),
+    'pcd', localPositions.map(point => point[2])
   )
 
   pcdCount.value = localPositions.length
   pcdLoaded.value = true
   dataBoundingSphere = Cesium.BoundingSphere.fromPoints(worldPositions)
   pcdBoundingSphere = dataBoundingSphere
-  flyToData()
+  flyToData('pcd')
 }
 
 function findPcdHeaderEnd(bytes) {
@@ -1688,7 +2046,7 @@ async function listLocalAssets() {
   } finally { localAssetsLoading.value = false }
 }
 
-async function uploadToBackend(file) {
+async function uploadToBackend(file, selection) {
   if (isUploading.value) return
   const job = { id: Date.now(), name: file.name, size: file.size, status: 'uploading', percent: 0, error: '', assetId: null }
   uploadQueue.value.push(job)
@@ -1696,8 +2054,9 @@ async function uploadToBackend(file) {
   isUploading.value = true
   localAssetsError.value = ''
   try {
+    validateAssetFile(file.name)
     await validateUploadSize(file)
-    const uploaded = await uploadLocalFile(file, uploadUnit.value, percent => { entry.percent = percent }, backendController.signal)
+    const uploaded = await uploadLocalFile(file, selection.unit, percent => { entry.percent = percent }, backendController.signal)
     entry.assetId = uploaded.id
     entry.status = 'processing'
     entry.percent = uploaded.percent
@@ -1724,9 +2083,9 @@ async function uploadToBackend(file) {
     if (error.name !== 'AbortError') {
       entry.status = 'error'
       entry.error = error.message
+      await listLocalAssets()
       localAssetsError.value = error.message
       log(error.message, 'error')
-      await listLocalAssets()
     }
   } finally { isUploading.value = false }
 }
@@ -1814,10 +2173,13 @@ async function pollRegistration(id) {
 function resetRegistrationPreview() {
   for (const ts of tilesets.value) {
     if (ts.kind !== 'point_cloud' || !ts.registrationMatrix) continue
-    ts.primitive.modelMatrix = pointCloudModelMatrix(enuMatrix, pointCloudDisplayReference, ts.primitive.extras, ts.analysis)
+    ts.primitive.modelMatrix = ts.georeference?.status === 'located'
+      ? georeferencedPointCloudMatrix(ts.georeference, ts.primitive.extras, ts.analysis)
+      : pointCloudModelMatrix(enuMatrix, pointCloudDisplayReference, ts.primitive.extras, ts.analysis)
     ts.registrationMatrix = null
     ts.boundingSphere = ts.primitive.boundingSphere
   }
+  syncControlPointFrames()
   appliedRegistrationId.value = null
   applyClipPolygonCollection()
   setDashboardView('reset')
@@ -1836,10 +2198,12 @@ async function applyRegistration(job) {
     }
     resetRegistrationPreview()
     const moving = tilesets.value.find(ts => ts.assetId === job.parameters.moving_asset_id)
-    moving.primitive.modelMatrix = pointCloudModelMatrix(enuMatrix, pointCloudDisplayReference,
-      moving.primitive.extras, moving.analysis, job.result.matrix)
+    moving.primitive.modelMatrix = moving.georeference?.status === 'located'
+      ? georeferencedPointCloudMatrix(moving.georeference, moving.primitive.extras, moving.analysis, job.result.matrix)
+      : pointCloudModelMatrix(enuMatrix, pointCloudDisplayReference, moving.primitive.extras, moving.analysis, job.result.matrix)
     moving.registrationMatrix = job.result.matrix
     moving.boundingSphere = moving.primitive.boundingSphere
+    syncControlPointFrames()
     appliedRegistrationId.value = job.id
     applyClipPolygonCollection()
     setDashboardView('reset')
@@ -1870,9 +2234,14 @@ async function loadLocalAsset(asset) {
       if (backendController.signal.aborted) { primitive.destroy(); return }
       try {
         const center = primitive.boundingSphere.center
-        if (asset.kind === 'point_cloud' || asset.mesh_info) {
+        if (primitive.extras?.coordinateMode === 'georeferenced_enu' && primitive.extras.anchor) {
+          const { longitude, latitude, height } = primitive.extras.anchor
+          primitive.modelMatrix = Cesium.Transforms.eastNorthUpToFixedFrame(Cesium.Cartesian3.fromDegrees(longitude, latitude, height))
+        } else if ((asset.kind === 'point_cloud' || asset.mesh_info) && asset.georeference?.status === 'located') {
+          primitive.modelMatrix = georeferencedPointCloudMatrix(asset.georeference, primitive.extras, asset.analysis)
+        } else if (asset.kind === 'point_cloud' || asset.mesh_info) {
           const sourceCenter = sourceCenterMeters(primitive.extras, asset.analysis)
-          const reference = pointCloudDisplayReference || sourceCenter
+          const reference = pointCloudDisplayReference || (primitive.extras?.displayReference ? Cesium.Cartesian3.fromArray(primitive.extras.displayReference) : sourceCenter)
           primitive.modelMatrix = pointCloudModelMatrix(enuMatrix, reference, primitive.extras, asset.analysis)
           pointCloudDisplayReference = reference
         } else if (Cesium.Cartesian3.magnitude(center) < 1000000) primitive.modelMatrix = enuMatrix
@@ -1880,9 +2249,10 @@ async function loadLocalAsset(asset) {
         primitive.maximumScreenSpaceError = maxScreenSpaceError.value
         ts = { assetId: asset.id, name: asset.name, primitive: markRaw(primitive), visible: true,
           pointSize: DEFAULT_POINT_SIZE, boundingSphere: primitive.boundingSphere,
-          analysis: asset.analysis, meshInfo: asset.mesh_info, kind: asset.kind }
+          analysis: asset.analysis, meshInfo: asset.mesh_info, kind: asset.kind, georeference: asset.georeference,
+          located: asset.georeference?.status === 'located' || primitive.extras?.coordinateMode === 'georeferenced_enu' }
         tilesets.value.push(ts)
-        if (!ts.meshInfo) applyTilesetPointSize(ts)
+        if (!ts.meshInfo) applyTilesetAppearance(ts)
         primitive.tileFailed.addEventListener(error => { log(`瓦片读取失败: ${error.message}`, 'error') })
       } catch (error) {
         if (!viewer.scene.primitives.remove(primitive) && !primitive.isDestroyed()) primitive.destroy()
@@ -1892,6 +2262,7 @@ async function loadLocalAsset(asset) {
     ts.visible = true
     ts.primitive.show = true
     if (pointCloudIsDefault.value && pointCloudPrimitive) {
+      removeTargetControlPoints('point-cloud')
       viewer.scene.primitives.remove(pointCloudPrimitive)
       pointCloudPrimitive = null; pointCloudLoaded.value = false; pointCount.value = 0; pcBoundingSphere = null
       pointCloudIsDefault.value = false
@@ -1907,14 +2278,18 @@ async function loadLocalAsset(asset) {
         folder: '本地数据', analysis: null, mesh_info: asset.mesh_info, preview: {}, projectionPoints: [] }
     }
     dataBoundingSphere = ts.boundingSphere
-    selectedLayerId.value = `tileset-${asset.id}`
+    if ((asset.kind === 'point_cloud' || asset.mesh_info?.reconstruction_method) && !ts.located && !isDataMode.value) {
+      isDataMode.value = true
+      log('点云缺少源坐标系，已进入局部视图；请在本地数据中设置 EPSG 后查看真实全球位置。', 'warn')
+    }
+    selectLayer(`tileset-${asset.id}`)
     clipTargetTilesetId.value = asset.id
-    isDataMode.value = true
-    applyDataMode(true)
+    if (ts.located && (asset.kind === 'point_cloud' || asset.mesh_info?.reconstruction_method)) isDataMode.value = false
+    applyDataMode(isDataMode.value)
     applyClipPolygonCollection()
     // Fit the asset just loaded. Other source-aligned layers may be kilometres
     // away; including them here makes a small model appear to be missing.
-    setDashboardView('focus')
+    await focusLoadedData(ts.primitive.boundingSphere)
     assetPanelVisible.value = false
     defaultCloudError.value = ''
     log(`本地数据 ${asset.name} 已加载${preview || asset.mesh_info ? '，已按源坐标对齐（共用显示基准，保留相对位置与高差）' : ''}`, 'success')
@@ -1923,10 +2298,36 @@ async function loadLocalAsset(asset) {
   } finally { tilesetLoading.value = false }
 }
 
+async function saveAssetLocation({ asset, sourceCrs }) {
+  localAssetsError.value = ''
+  try {
+    const updated = await backendJson(`/api/assets/${asset.id}/location`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ source_crs: sourceCrs }), signal: backendController.signal })
+    localAssets.value = localAssets.value.map(item => item.id === updated.id ? updated : item)
+    const ts = tilesets.value.find(item => item.assetId === updated.id)
+    if (ts) {
+      ts.georeference = updated.georeference
+      ts.located = updated.georeference?.status === 'located'
+      if (ts.located) ts.primitive.modelMatrix = georeferencedPointCloudMatrix(ts.georeference, ts.primitive.extras, ts.analysis, ts.registrationMatrix)
+      else ts.primitive.modelMatrix = pointCloudModelMatrix(enuMatrix, pointCloudDisplayReference || sourceCenterMeters(ts.primitive.extras, ts.analysis), ts.primitive.extras, ts.analysis, ts.registrationMatrix)
+      ts.boundingSphere = ts.primitive.boundingSphere
+      syncControlPointFrames()
+      dataBoundingSphere = ts.boundingSphere
+      selectLayer(`tileset-${ts.assetId}`)
+      isDataMode.value = !ts.located
+      applyDataMode(isDataMode.value)
+      await focusLoadedData(ts.boundingSphere)
+    }
+    log(updated.georeference?.status === 'located' ? `已按 ${updated.georeference.crs_name} 定位到 ${updated.georeference.longitude.toFixed(6)}°, ${updated.georeference.latitude.toFixed(6)}°` : '已清除手动坐标系，恢复文件自带定义或局部预览。', 'success')
+  } catch (error) { if (error.name !== 'AbortError') localAssetsError.value = error.message }
+}
+
 
 /** 飞行聚焦到数据范围（数据加载完成后自动调用） */
-function flyToData() {
+function flyToData(layerId) {
   if (!viewer || !dataBoundingSphere) return
+  stopFreeBrowse()
+  onSelectLayer(layerId)
   viewer.camera.flyToBoundingSphere(dataBoundingSphere, {
     duration: 1.5,
     offset: new Cesium.HeadingPitchRange(
@@ -1940,11 +2341,15 @@ function flyToData() {
 
 function setDashboardView(view) {
   if (!viewer || anyToolActive.value) return
-  const visibleClouds = tilesets.value.filter(ts => ts.visible && (ts.kind === 'point_cloud' || ts.meshInfo))
-  const sphere = view === 'reset' && visibleClouds.length > 1
-    ? Cesium.BoundingSphere.fromBoundingSpheres(visibleClouds.map(ts => ts.boundingSphere))
-    : getLayerSphere(selectedLayerId.value) || dataBoundingSphere
+  stopFreeBrowse()
+  const visible = getVisibleDataLayers()
+  const selected = visible.find(layer => layer.id === selectedLayerId.value)
+  const sphere = view === 'reset'
+    ? (visible.length ? Cesium.BoundingSphere.fromBoundingSpheres(visible.map(layer => layer.sphere)) : null)
+    : selected?.sphere || getOrbitSphere()
   if (!sphere) return
+  if (view === 'reset') orbitTarget = { layerId: null, all: true }
+  else if (selected) orbitTarget = { layerId: selected.id, all: false }
   const offset = new Cesium.HeadingPitchRange(
     Cesium.Math.toRadians(view === 'side' ? 90 : view === 'top' ? 0 : -35),
     Cesium.Math.toRadians(view === 'top' ? -90 : view === 'side' ? -5 : -35),
@@ -1967,6 +2372,22 @@ async function handleDashboardAction(action) {
     (action === 'measure' && isMeasuring.value) || (action === 'clip' && isDrawingClip.value)
     || (action === 'volume' && isVolumeMeasuring.value)
   )) return
+  if (action !== 'reconstruct' && action !== 'logs') reconstructionVisible.value = false
+  if (action === 'browse') {
+    controlPointsVisible.value = false
+    if (freeBrowseActive.value) stopFreeBrowse()
+    else startFreeBrowse()
+    return
+  }
+  if (freeBrowseActive.value) stopFreeBrowse()
+  if (action !== 'control-points' && action !== 'logs') controlPointsVisible.value = false
+  if (action === 'underground') {
+    if (isDataMode.value) { isDataMode.value = false; applyDataMode(false) }
+    undergroundView.value = !undergroundView.value
+    applyUndergroundView()
+    return
+  }
+  if (action === 'globe') { showGlobe(); return }
   if (action === 'info') {
     pointCloudInfoVisible.value = !pointCloudInfoVisible.value
     panelVisible.value = false
@@ -1984,6 +2405,15 @@ async function handleDashboardAction(action) {
     assetPanelVisible.value = pointCloudInfoVisible.value = settingsPanelVisible.value = registrationVisible.value = false
   }
   else if (action === 'assets') toggleAssetPanel()
+  else if (action === 'reconstruct') {
+    reconstructionVisible.value = !reconstructionVisible.value
+    assetPanelVisible.value = pointCloudInfoVisible.value = settingsPanelVisible.value = registrationVisible.value = goafVolumeVisible.value = false
+    if (reconstructionVisible.value) await refreshReconstructions()
+  }
+  else if (action === 'control-points') {
+    controlPointsVisible.value = !controlPointsVisible.value
+    assetPanelVisible.value = pointCloudInfoVisible.value = settingsPanelVisible.value = registrationVisible.value = goafVolumeVisible.value = false
+  }
   else if (action === 'register') {
     registrationVisible.value = !registrationVisible.value
     assetPanelVisible.value = pointCloudInfoVisible.value = settingsPanelVisible.value = false
@@ -2001,52 +2431,205 @@ async function handleDashboardAction(action) {
   }
 }
 
-/** 收集场景中所有可见数据的包围球 */
-function collectDataSpheres() {
-  const spheres = []
-  if (pcBoundingSphere) spheres.push(pcBoundingSphere)
-  if (lasBoundingSphere) spheres.push(lasBoundingSphere)
-  if (pcdBoundingSphere) spheres.push(pcdBoundingSphere)
-  if (demBoundingSphere) spheres.push(demBoundingSphere)
-  tilesets.value.forEach(t => {
-    if (t.visible && t.boundingSphere) spheres.push(t.boundingSphere)
-  })
-  return spheres
+/** 收集当前实际可见图层的世界坐标包围球 */
+function getVisibleDataLayers() {
+  return [
+    { id: 'point-cloud', visible: pointCloudVisible.value && !!pointCloudPrimitive?.show, sphere: pcBoundingSphere },
+    { id: 'las', visible: lasVisible.value && !!lasPrimitive?.show, sphere: lasBoundingSphere },
+    { id: 'pcd', visible: pcdVisible.value && !!pcdPrimitive?.show, sphere: pcdBoundingSphere },
+    { id: 'dem', visible: demVisible.value && !!demPrimitive?.show, sphere: demBoundingSphere },
+    ...tilesets.value.map(ts => ({
+      id: `tileset-${ts.assetId}`, visible: ts.visible && ts.primitive.show, sphere: ts.primitive.boundingSphere
+    })),
+    ...controlPointGroups.value.map(group => ({ id: group.id, visible: group.visible && group.source.show, sphere: group.sphere }))
+  ].filter(layer => layer.visible && layer.sphere)
 }
 
-/**
- * 每帧按"当前数据"的半径自适应滚轮缩放速度。
- * 优先使用当前选中图层的包围球；未选中时取相机最近的数据。
- * 令 zoomFactor ≈ 半径 / 相机到数据中心距离 × 1.5，
- * 使一格滚轮移动量 ≈ 数据半径的 15%，不同大小的数据缩放手感一致。
- */
-function updateWheelZoomEachFrame() {
+function getOrbitSphere() {
+  return resolveOrbitSphere(getVisibleDataLayers(), orbitTarget, viewer.camera.positionWC)
+}
+
+async function initializeGlobalTerrain() {
+  try {
+    const config = await backendJson('/api/config', { signal: backendController.signal })
+    if (config.terrain?.browser_key) tiandituKey.value = config.terrain.browser_key
+    if (config.terrain?.configured) await enableTianditu()
+  } catch (error) {
+    if (error.name !== 'AbortError') terrainStatus.value = '地形配置读取失败，可在场景设置重试。'
+  }
+}
+
+function tiandituImagery(layer) {
+  const provider = new Cesium.UrlTemplateImageryProvider({
+    url: `https://t{s}.tianditu.gov.cn/DataServer?T=${layer}&x={x}&y={y}&l={z}&tk=${encodeURIComponent(tiandituKey.value)}`,
+    subdomains: ['0','1','2','3','4','5','6','7'], minimumLevel: 0, maximumLevel: 18,
+    tilingScheme: new Cesium.WebMercatorTilingScheme(), credit: '天地图 · 国家地理信息公共服务平台'
+  })
+  return provider
+}
+
+function onGlobalCameraMoveStart() { globalCameraMoving = true; updateAnnotationVisibility() }
+function onGlobalCameraMoveEnd() { globalCameraMoving = false; updateAnnotationVisibility() }
+function updateAnnotationVisibility() {
+  if (!viewer || !tiandituAnnotation || tiandituAnnotation.isDestroyed()) return
+  // Terrain may stop refining before annotation does. A country/city marker in
+  // the retained ancestor texture can otherwise expand into a solid red patch.
+  // Use annotation for map overview; keep metre-scale inspection image-only.
+  tiandituAnnotation.alpha = !globalCameraMoving && viewer.camera.positionCartographic.height >= 20000 ? 1 : 0
+}
+
+async function enableTianditu() {
+  if (!tiandituKey.value) { terrainStatus.value = '请填写浏览器端天地图 Key。'; return }
+  terrainSource.value = 'tianditu'
+  await applyTerrainSource()
+}
+
+async function applyTerrainSource() {
   if (!viewer) return
-  const camera = viewer.camera
-  const controller = viewer.scene.screenSpaceCameraController
-
-  const selected = getLayerSphere(selectedLayerId.value)
-  const spheres = selected ? [selected] : collectDataSpheres()
-  if (!spheres.length) {
-    controller.zoomFactor = 5.0 // 无数据时恢复 Cesium 默认缩放速度
-    return
-  }
-
-  let best = null
-  let bestDist = Infinity
-  for (const s of spheres) {
-    const d = Cesium.Cartesian3.distance(camera.position, s.center)
-    if (d < bestDist) {
-      bestDist = d
-      best = s
+  const generation = ++terrainGeneration
+  terrainFailureNotified = false
+  tiandituAnnotation = null
+  viewer.imageryLayers.removeAll()
+  if (terrainSource.value === 'example' && exampleAnchor.value) {
+    viewer.terrainProvider = createExampleTerrain(exampleAnchor.value)
+    alignExampleLayers(exampleAnchor.value.height)
+    terrainStatus.value = '当前显示合成示例 DEM（非天地图实测高程）。'
+  } else if (terrainSource.value === 'tianditu') {
+    if (!tiandituKey.value) { terrainStatus.value = '天地图 Key 未配置。'; return }
+    const provider = new TiandituTerrainProvider(tiandituKey.value)
+    provider.errorEvent.addEventListener(error => {
+      if (generation !== terrainGeneration) return
+      terrainStatus.value = `天地图 DEM 异常：${error.message}`
+      if (!terrainFailureNotified) { log(terrainStatus.value, 'warn'); terrainFailureNotified = true }
+    })
+    viewer.terrainProvider = provider
+    for (const type of ['img_w', 'cia_w']) {
+      const imagery = tiandituImagery(type)
+      imagery.errorEvent.addEventListener(() => {
+        if (generation === terrainGeneration) terrainStatus.value = '天地图影像请求异常，请检查 Key 权限和网络。'
+      })
+      const layer = viewer.imageryLayers.addImageryProvider(imagery)
+      if (type === 'cia_w') { tiandituAnnotation = layer; updateAnnotationVisibility() }
     }
+    terrainStatus.value = '天地图已连接，正在验证数据位置的 DEM…'
+    try {
+      const tile = provider.tilingScheme.positionToTileXY(Cesium.Cartographic.fromDegrees(enuLon.value, enuLat.value), 9)
+      const data = await provider.requestTileGeometry(tile.x, tile.y, 9)
+      if (generation === terrainGeneration && data) terrainStatus.value = '天地图 DEM 与影像已连接，高程瓦片验证成功。'
+      if (generation === terrainGeneration && exampleAnchor.value && tilesets.value.some(ts => ts.isExample && ts.visible)) {
+        const anchor = Cesium.Cartographic.fromDegrees(exampleAnchor.value.longitude, exampleAnchor.value.latitude)
+        const detailedTile = provider.tilingScheme.positionToTileXY(anchor, 11)
+        const detailed = await provider.requestTileGeometry(detailedTile.x, detailedTile.y, 11)
+        if (detailed && generation === terrainGeneration) {
+          const height = detailed.interpolateHeight(provider.tilingScheme.tileXYToRectangle(detailedTile.x, detailedTile.y, 11), anchor.longitude, anchor.latitude)
+          if (Number.isFinite(height)) {
+            alignExampleLayers(height)
+            terrainStatus.value = `天地图 DEM 验证成功，示例地面高程 ${height.toFixed(2)} m。`
+          }
+        }
+      }
+    } catch (error) {
+      if (generation === terrainGeneration) terrainStatus.value = `天地图 DEM 加载失败：${error.message}`
+    }
+  } else {
+    viewer.terrainProvider = flatTerrainProvider()
+    terrainStatus.value = '当前显示椭球底面。'
   }
-  if (best) {
-    controller.zoomFactor = Math.min(
-      Math.max((best.radius / Math.max(bestDist, best.radius)) * 1.5, 0.2),
-      3.0
-    )
+  viewer.scene.requestRender()
+}
+
+function alignExampleLayers(height) {
+  if (!exampleAnchor.value) return
+  const { longitude, latitude } = exampleAnchor.value
+  const frame = Cesium.Transforms.eastNorthUpToFixedFrame(Cesium.Cartesian3.fromDegrees(longitude, latitude, height))
+  for (const ts of tilesets.value.filter(layer => layer.isExample)) {
+    ts.primitive.modelMatrix = frame
+    ts.boundingSphere = ts.primitive.boundingSphere
   }
+}
+
+function applyUndergroundView() {
+  if (!viewer) return
+  const globe = viewer.scene.globe
+  globe.depthTestAgainstTerrain = true
+  globe.translucency.enabled = !isDataMode.value && undergroundView.value
+  globe.translucency.frontFaceAlpha = groundAlpha.value
+  globe.translucency.backFaceAlpha = groundAlpha.value
+  globe.showGroundAtmosphere = !undergroundView.value
+  viewer.scene.screenSpaceCameraController.enableCollisionDetection = !isDataMode.value && !undergroundView.value
+  viewer.scene.requestRender()
+}
+
+function showGlobe() {
+  if (!viewer) return
+  isDataMode.value = false
+  undergroundView.value = false
+  applyDataMode(false)
+  viewer.camera.flyTo({ destination: Cesium.Cartesian3.fromDegrees(enuLon.value, enuLat.value, 20000000),
+    orientation: { heading: 0, pitch: -Math.PI/2, roll: 0 }, duration: 1.8 })
+}
+
+async function focusLoadedData(sphere) {
+  if (!viewer || !sphere) return
+  const wait = Math.max(0, 1000 - (performance.now() - globeStartedAt))
+  if (wait) await new Promise(resolve => setTimeout(resolve, wait))
+  if (!viewer || backendController.signal.aborted) return
+  if (isDataMode.value) { setDashboardView('focus'); return }
+  viewer.camera.cancelFlight()
+  viewer.camera.flyToBoundingSphere(sphere, { duration: 2.4,
+    offset: new Cesium.HeadingPitchRange(-Math.PI/5, -Math.PI/5, Math.max(sphere.radius * 4.8, 10)) })
+  dataBoundingSphere = sphere
+}
+
+async function loadSceneExamples() {
+  if (!viewer || sceneExampleBusy.value) return
+  sceneExampleBusy.value = true
+  sceneExampleStatus.value = '正在生成带地理位置的示例点云…'
+  try {
+    stopFreeBrowse()
+    const manifest = await backendJson('/api/scene-examples', { method: 'POST', signal: backendController.signal })
+    exampleAnchor.value = manifest.anchor
+    pointCloudIsDefault.value = false
+    defaultCloud.value = { status: 'ready', filename: '地上 / 地下合成示例', is_demo: true,
+      analysis: manifest.analysis, projectionPoints: manifest.projectionPoints, preview: {} }
+    // Use a declared common ENU anchor; do not recenter each example's centroid.
+    const frame = Cesium.Transforms.eastNorthUpToFixedFrame(Cesium.Cartesian3.fromDegrees(manifest.anchor.longitude, manifest.anchor.latitude, manifest.anchor.height))
+    if (pointCloudPrimitive) { pointCloudPrimitive.show = false; pointCloudVisible.value = false }
+    for (const ts of tilesets.value) { ts.visible = false; ts.primitive.show = false }
+    for (const item of manifest.datasets) {
+      const id = `example-${item.id}`
+      let ts = tilesets.value.find(layer => layer.assetId === id)
+      if (!ts) {
+        const primitive = await Cesium.Cesium3DTileset.fromUrl(item.tileset_url)
+        primitive.modelMatrix = frame
+        viewer.scene.primitives.add(primitive)
+        ts = { assetId: id, name: item.name, primitive: markRaw(primitive), visible: true, kind: 'point_cloud',
+          pointSize: 2, fullDetail: true, depthEnhancement: true, boundingSphere: primitive.boundingSphere,
+          colorMode: 'solid', pointColor: item.id === 'surface' ? '#f0b861' : '#50d9ef',
+          analysis: { valid_point_count: item.point_count, point_count: item.point_count,
+            coordinate_unit: 'm', bounds: { z: item.z_range_m } }, isExample: true }
+        tilesets.value.push(ts)
+        applyTilesetAppearance(ts)
+      }
+      ts.visible = true; ts.primitive.show = true
+    }
+    // Terrain is sampled at the anchor: keep the two cloud offsets fixed.
+    // Synthetic ground is always available as a deterministic reference.
+    terrainSource.value = tiandituKey.value ? 'tianditu' : 'example'
+    await applyTerrainSource()
+    isDataMode.value = false
+    undergroundView.value = true
+    applyDataMode(false)
+    selectLayer('tileset-example-underground')
+    orbitTarget = { all: true, layerId: null }
+    const sphere = Cesium.BoundingSphere.fromBoundingSpheres(tilesets.value.filter(ts => ts.isExample && ts.visible).map(ts => ts.primitive.boundingSphere))
+    await focusLoadedData(sphere)
+    sceneExampleStatus.value = `已加载地上建筑 ${manifest.datasets[0].point_count.toLocaleString()} 点与地下隧道 ${manifest.datasets[1].point_count.toLocaleString()} 点，已开启地下透视。可切换合成 DEM 对照。`
+    log(sceneExampleStatus.value, 'success')
+  } catch (error) {
+    sceneExampleStatus.value = `示例加载失败：${error.message}`
+    log(sceneExampleStatus.value, 'error')
+  } finally { sceneExampleBusy.value = false }
 }
 
 function toggleDataMode() {
@@ -2063,6 +2646,7 @@ function toggleDataMode() {
 }
 
 function applyDataMode(mode) {
+  stopFreeBrowse(false)
   const scene = viewer.scene
   // 隐藏/恢复场景环境元素
   scene.skyBox.show = !mode
@@ -2070,6 +2654,10 @@ function applyDataMode(mode) {
   scene.moon.show = !mode
   scene.skyAtmosphere.show = !mode
   scene.globe.show = !mode
+  if (pointCloudPrimitive) pointCloudPrimitive.show = pointCloudVisible.value && (mode || defaultPointLocated)
+  for (const ts of tilesets.value) ts.primitive.show = ts.visible && (mode || ts.located || ts.isExample || (ts.kind !== 'point_cloud' && !ts.meshInfo?.reconstruction_method))
+  for (const group of controlPointGroups.value) group.source.show = group.visible && (mode || controlPointTargetLocated(group.targetId))
+  applyUndergroundView()
   // DEM 是加载的数据之一，数据模式下隐藏，退出后按原开关恢复
   if (demPrimitive) demPrimitive.show = mode ? false : demVisible.value
   // 局部模式用自由环视相机，不受椭球体视角限制
@@ -2085,6 +2673,9 @@ function applyDataMode(mode) {
  */
 function applyFreeCamera(free) {
   const c = viewer.scene.screenSpaceCameraController
+  // The hidden globe must not push an underground orbit back to its surface.
+  c.enableCollisionDetection = !free && !undergroundView.value
+  c.zoomFactor = 5.0
   const LEFT = Cesium.CameraEventType.LEFT_DRAG
   const MID = Cesium.CameraEventType.MIDDLE_DRAG
   const RIGHT = Cesium.CameraEventType.RIGHT_DRAG
@@ -2100,7 +2691,9 @@ function applyFreeCamera(free) {
     c.lookEventTypes = [LEFT]
     c.tiltEventTypes = []
     c.translateEventTypes = [{ eventType: LEFT, modifier: SHIFT }] // Shift+左键=平移
-    c.zoomEventTypes = [RIGHT, WHEEL, PINCH]
+    // Local zoom is handled together with orbit below. Disable native zoom so
+    // it cannot also move the camera using globe picks or zoom inertia.
+    c.zoomEventTypes = []
     if (!clipCameraFrozen) {
       setupMiddleOrbit()
     } else {
@@ -2129,27 +2722,103 @@ function setupMiddleOrbit() {
   middleOrbitHandler = new Cesium.ScreenSpaceEventHandler(viewer.scene.canvas)
   // 按下中键：开始
   middleOrbitHandler.setInputAction(function (e) {
+    const sphere = getOrbitSphere()
+    if (!sphere) return
+    viewer.camera.cancelFlight()
+    middleOrbitState.center = Cesium.Cartesian3.clone(sphere.center)
     middleOrbitState.active = true
     middleOrbitState.lastX = e.position.x
     middleOrbitState.lastY = e.position.y
   }, Cesium.ScreenSpaceEventType.MIDDLE_DOWN)
   // 按住中键移动：增量旋转（左右=航向，上下=俯仰）
   middleOrbitHandler.setInputAction(function (e) {
-    if (!viewer || !middleOrbitState.active) return
+    if (!viewer || !viewer.scene.screenSpaceCameraController.enableInputs) return
+    if (localZoomState.dragging) {
+      const dy = e.endPosition.y - localZoomState.lastY
+      localZoomState.lastY = e.endPosition.y
+      zoomLocalData(dy * 0.006)
+      return
+    }
+    if (!middleOrbitState.active) return
     const dx = e.endPosition.x - middleOrbitState.lastX
     const dy = e.endPosition.y - middleOrbitState.lastY
     middleOrbitState.lastX = e.endPosition.x
     middleOrbitState.lastY = e.endPosition.y
     if (dx === 0 && dy === 0) return
-    orbitCameraAroundDataCenter(dx * 0.008, dy * 0.008)
+    orbitCameraAroundCenter(viewer.camera, middleOrbitState.center, dx * 0.008, dy * 0.008)
+    viewer.scene.requestRender()
   }, Cesium.ScreenSpaceEventType.MOUSE_MOVE)
   // 松开中键：结束
   middleOrbitHandler.setInputAction(function () {
     middleOrbitState.active = false
+    middleOrbitState.center = null
   }, Cesium.ScreenSpaceEventType.MIDDLE_UP)
+  middleOrbitHandler.setInputAction(delta => zoomLocalData(delta * 0.0013), Cesium.ScreenSpaceEventType.WHEEL)
+  middleOrbitHandler.setInputAction(function (e) {
+    localZoomState.dragging = true
+    localZoomState.lastY = e.position.y
+  }, Cesium.ScreenSpaceEventType.RIGHT_DOWN)
+  middleOrbitHandler.setInputAction(function () {
+    localZoomState.dragging = false
+  }, Cesium.ScreenSpaceEventType.RIGHT_UP)
+  middleOrbitHandler.setInputAction(function (e) {
+    zoomLocalData((e.distance.endPosition.y - e.distance.startPosition.y) * 0.008)
+  }, Cesium.ScreenSpaceEventType.PINCH_MOVE)
+}
+
+function setBrowseSpeed(value) {
+  const speed = Number(value)
+  if (Number.isFinite(speed) && speed > 0) browseSpeed.value = Math.max(0.1, Math.min(1000, speed))
+}
+
+function startFreeBrowse() {
+  if (!viewer || anyToolActive.value || !enuMatrix || !getVisibleDataLayers().length) return
+  if (!isDataMode.value) {
+    isDataMode.value = true
+    applyDataMode(true)
+  }
+  viewer.camera.cancelFlight()
+  disposeMiddleOrbit()
+  viewer.scene.screenSpaceCameraController.enableInputs = false
+  controlPointsVisible.value = panelVisible.value = pointCloudInfoVisible.value = assetPanelVisible.value = settingsPanelVisible.value = registrationVisible.value = goafVolumeVisible.value = false
+  const sphere = getOrbitSphere()
+  setBrowseSpeed(Math.max(0.1, Math.min(30, (sphere?.radius || 50) * 0.06)))
+  freeBrowseActive.value = true
+  disposeFreeBrowse = createFreeBrowse({
+    camera: viewer.camera, canvas: viewer.scene.canvas, frame: Cesium.Transforms.eastNorthUpToFixedFrame(sphere?.center || enuOrigin),
+    getSpeed: () => browseSpeed.value, onSpeed: setBrowseSpeed,
+    onCapture: (captured, dragMode) => { browseCaptured.value = captured; browseDragMode.value = dragMode },
+    onExit: () => stopFreeBrowse(), requestRender: () => viewer.scene.requestRender()
+  })
+  viewer.scene.requestRender()
+}
+
+function stopFreeBrowse(restoreControls = true) {
+  if (!freeBrowseActive.value) return
+  freeBrowseActive.value = false
+  disposeFreeBrowse?.()
+  disposeFreeBrowse = null
+  if (viewer) viewer.scene.screenSpaceCameraController.enableInputs = !clipCameraFrozen
+  if (viewer && restoreControls) {
+    applyFreeCamera(isDataMode.value)
+    viewer.scene.requestRender()
+  }
+}
+
+function zoomLocalData(amount) {
+  if (!viewer || !isDataMode.value || clipCameraFrozen) return
+  const controller = viewer.scene.screenSpaceCameraController
+  if (!controller.enableInputs || !controller.enableZoom) return
+  const sphere = getOrbitSphere()
+  if (!sphere || !Number.isFinite(amount) || amount === 0) return
+  viewer.camera.cancelFlight()
+  if (zoomCameraToSphere(viewer.camera, sphere, amount)) viewer.scene.requestRender()
 }
 
 function disposeMiddleOrbit() {
+  middleOrbitState.active = false
+  middleOrbitState.center = null
+  localZoomState.dragging = false
   if (middleOrbitHandler) {
     middleOrbitHandler.destroy()
     middleOrbitHandler = null
@@ -2158,6 +2827,7 @@ function disposeMiddleOrbit() {
 
 function setClipCameraFrozen(frozen) {
   if (!viewer) return
+  if (frozen) stopFreeBrowse()
   clipCameraFrozen = frozen
   viewer.scene.screenSpaceCameraController.enableInputs = !frozen
   if (frozen) {
@@ -2181,94 +2851,6 @@ function pickOnClipDrawPlane(windowPosition) {
   const ray = viewer.camera.getPickRay(windowPosition)
   if (!ray) return null
   return Cesium.IntersectionTests.rayPlane(ray, clipDrawPlane, new Cesium.Cartesian3())
-}
-
-/**
- * Rotate a vector in place around a normalized world-space axis.
- * @param {Cesium.Cartesian3} vector
- * @param {Cesium.Cartesian3} axis
- * @param {number} angle
- * @param {Cesium.Quaternion} quaternion
- * @param {Cesium.Matrix3} matrix
- */
-function rotateVectorAroundAxis(vector, axis, angle, quaternion, matrix) {
-  Cesium.Quaternion.fromAxisAngle(axis, angle, quaternion)
-  Cesium.Matrix3.fromQuaternion(quaternion, matrix)
-  Cesium.Matrix3.multiplyByVector(matrix, vector, vector)
-}
-
-/**
- * Rebuild an orthonormal camera frame from the orbit offset and a preferred up vector.
- * @param {Cesium.Cartesian3} offset
- * @param {Cesium.Cartesian3} up
- * @param {Cesium.Cartesian3} direction
- * @param {Cesium.Cartesian3} right
- */
-function updateOrbitCameraFrame(offset, up, direction, right) {
-  Cesium.Cartesian3.negate(offset, direction)
-  Cesium.Cartesian3.normalize(direction, direction)
-
-  Cesium.Cartesian3.cross(direction, up, right)
-  if (Cesium.Cartesian3.magnitudeSquared(right) < 1e-12) {
-    Cesium.Cartesian3.cross(direction, Cesium.Cartesian3.UNIT_Z, right)
-    if (Cesium.Cartesian3.magnitudeSquared(right) < 1e-12) {
-      Cesium.Cartesian3.cross(direction, Cesium.Cartesian3.UNIT_X, right)
-    }
-  }
-  Cesium.Cartesian3.normalize(right, right)
-
-  Cesium.Cartesian3.cross(right, direction, up)
-  Cesium.Cartesian3.normalize(up, up)
-}
-
-/**
- * Orbit the camera around the data center without HPR pitch clamps.
- * @param {number} headingDelta heading delta in radians
- * @param {number} pitchDelta pitch delta in radians
- */
-function orbitCameraAroundDataCenter(headingDelta, pitchDelta) {
-  const camera = viewer.camera
-  const center = (dataBoundingSphere && dataBoundingSphere.center) || enuOrigin
-  if (!center) return
-  const scratch = middleOrbitScratch
-  const offset = Cesium.Cartesian3.subtract(
-    camera.positionWC,
-    center,
-    scratch.offset
-  )
-  const dist = Cesium.Cartesian3.magnitude(offset)
-  if (dist < 1e-6) return
-
-  Cesium.Cartesian3.clone(camera.upWC, scratch.up)
-  updateOrbitCameraFrame(offset, scratch.up, scratch.direction, scratch.right)
-
-  Cesium.Transforms.eastNorthUpToFixedFrame(
-    center,
-    undefined,
-    scratch.enu
-  )
-  Cesium.Matrix4.multiplyByPointAsVector(
-    scratch.enu,
-    Cesium.Cartesian3.UNIT_Z,
-    scratch.yawAxis
-  )
-  Cesium.Cartesian3.normalize(scratch.yawAxis, scratch.yawAxis)
-
-  rotateVectorAroundAxis(offset, scratch.yawAxis, -headingDelta, scratch.yawQuaternion, scratch.yawMatrix)
-  rotateVectorAroundAxis(scratch.up, scratch.yawAxis, -headingDelta, scratch.yawQuaternion, scratch.yawMatrix)
-  updateOrbitCameraFrame(offset, scratch.up, scratch.direction, scratch.right)
-
-  Cesium.Cartesian3.clone(scratch.right, scratch.pitchAxis)
-  rotateVectorAroundAxis(offset, scratch.pitchAxis, -pitchDelta, scratch.pitchQuaternion, scratch.pitchMatrix)
-  rotateVectorAroundAxis(scratch.up, scratch.pitchAxis, -pitchDelta, scratch.pitchQuaternion, scratch.pitchMatrix)
-  updateOrbitCameraFrame(offset, scratch.up, scratch.direction, scratch.right)
-
-  Cesium.Cartesian3.add(center, offset, scratch.newPosition)
-  camera.lookAtTransform(Cesium.Matrix4.IDENTITY)
-  Cesium.Cartesian3.clone(scratch.newPosition, camera.position)
-  Cesium.Cartesian3.clone(scratch.direction, camera.direction)
-  Cesium.Cartesian3.clone(scratch.up, camera.up)
-  Cesium.Cartesian3.clone(scratch.right, camera.right)
 }
 
 // ── 多边形裁剪 ──
@@ -2473,7 +3055,7 @@ function applyClipPolygonCollection() {
 
 function setClipTarget(assetId) {
   clipTargetTilesetId.value = assetId
-  selectedLayerId.value = `tileset-${assetId}`
+  selectLayer(`tileset-${assetId}`)
   applyClipPolygonCollection()
   const ts = tilesets.value.find(t => t.assetId === assetId)
   log(`裁剪目标已设为: ${ts ? ts.name : 'Asset ' + assetId}`, 'info')
@@ -2905,12 +3487,9 @@ watch(volumeBaseHeight, () => {
 ::-webkit-scrollbar-thumb { background: #315366; border-radius: 2px; }
 /* ── 模式切换过渡遮罩（从工具栏处扩散的圆环） ── */
 .mode-transition {
-  position: fixed;
-  top: 0;
-  left: 0;
-  width: 100%;
-  height: 100%;
-  z-index: 500;
+  position: absolute;
+  inset: 0;
+  z-index: 10;
   pointer-events: none;
   background: #04050a;
   animation: modeIris 0.8s cubic-bezier(0.7, 0, 0.3, 1) forwards;

@@ -6,7 +6,7 @@ export async function backendJson(url, options = {}) {
   return data
 }
 
-export function uploadLocalFile(file, unit, onProgress, signal) {
+export function uploadLocalFile(file, unit, onProgress, signal, kind) {
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest()
     const abort = () => xhr.abort()
@@ -25,6 +25,7 @@ export function uploadLocalFile(file, unit, onProgress, signal) {
     const body = new FormData()
     body.append('file', file)
     body.append('coordinate_unit', unit)
+    if (kind) body.append('kind', kind)
     xhr.send(body)
   })
 }

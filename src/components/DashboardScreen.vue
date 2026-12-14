@@ -1,5 +1,5 @@
 <template>
-  <div class="mine-dashboard">
+  <div class="mine-dashboard" :class="{ 'scene-expanded': sceneExpanded }">
     <header class="dash-header">
       <div class="dash-brand"><span class="brand-mark"><svg viewBox="0 0 32 32" fill="none"><path d="m4 10 12-7 12 7-12 7L4 10Zm0 6 12 7 12-7M4 22l12 7 12-7" stroke="currentColor" stroke-width="1.7"/></svg></span><div><h1>矿山地上地下一体化三维可视化平台</h1><p>MINE SPATIAL VISUALIZATION</p></div></div>
       <nav class="dash-nav" aria-label="大屏功能导航">
@@ -29,7 +29,9 @@
             <dl v-if="selectedLayer?.attributes?.length" class="dash-facts attribute-facts"><template v-for="row in selectedLayer.attributes" :key="row.label"><dt>{{ row.label }}</dt><dd>{{ row.value }}</dd></template></dl>
             <div v-else class="dash-empty">{{ selectedLayer ? '当前图层暂无属性' : '请先选择一个图层查看属性' }}</div>
           </div>
-          <button class="source-reload" :disabled="loading || toolActive" @click="$emit('action', 'reload')"><span>↻</span> {{ loading ? '正在读取…' : mesh ? '重新加载当前模型' : cloud?.asset_id ? '重新读取当前点云' : '重新读取默认点云' }}</button>
+          <button v-if="selectedLayer?.canEditPointSize" class="source-reload" :disabled="toolActive" @click="$emit('action', 'layers')">点云显示设置 · 点大小 / 颜色 / 高程</button>
+          <button v-if="cloud?.filename" class="source-reload" :disabled="loading || toolActive" @click="$emit('action', 'reload')"><span>↻</span> {{ loading ? '正在读取…' : mesh ? '重新加载当前模型' : cloud?.asset_id ? '重新读取当前点云' : '重新读取默认点云' }}</button>
+          <button v-else class="source-reload" :disabled="toolActive" @click="$emit('action', 'assets')">选择本地数据</button>
           <p v-if="error" class="dash-error" role="alert">{{ error }}</p>
         </section>
 
@@ -43,16 +45,26 @@
         <section v-else class="dash-card quality-card"><div class="dash-card-heading"><h2>网格信息</h2><span>MESH</span></div><dl class="dash-facts"><dt>顶点数</dt><dd>{{ count(mesh.vertex_count) }}</dd><dt>三角面数</dt><dd>{{ count(mesh.triangle_count) }}</dd><dt>顶点色</dt><dd>{{ mesh.has_vertex_colors ? '已保留' : '默认材质' }}</dd></dl></section>
       </aside>
 
-      <section class="dash-scene" aria-label="巷道三维场景">
-        <div class="scene-heading"><div><span class="scene-heading-dot"></span><h2>地上地下三维场景</h2></div><span class="scene-mode">{{ dataMode ? '局部视图' : '全球视图' }}</span></div>
+      <section class="dash-scene" aria-label="三维场景">
+        <div class="scene-heading"><div><span class="scene-heading-dot"></span><h2>地上地下三维场景</h2></div><div class="scene-heading-actions"><button :aria-pressed="sceneExpanded" @click="sceneExpanded = !sceneExpanded">{{ sceneExpanded ? '恢复布局' : '放大场景' }}</button><span class="scene-mode">{{ dataMode ? '局部视图' : '全球视图' }}</span></div></div>
         <div class="scene-viewport"><slot name="scene"/><div class="scene-grid"></div><span class="scene-corner top-left"></span><span class="scene-corner top-right"></span><span class="scene-corner bottom-left"></span><span class="scene-corner bottom-right"></span>
-          <div class="scene-view-controls"><button :disabled="!hasSceneData || toolActive" @click="$emit('view', 'top')">俯视</button><button :disabled="!hasSceneData || toolActive" @click="$emit('view', 'side')">侧视</button><button :disabled="!hasSceneData || toolActive" @click="$emit('view', 'reset')">复位</button></div>
-          <div class="scene-description"><span class="scene-eyebrow">{{ dataMode ? mesh ? 'LOCAL MESH' : 'LOCAL POINT CLOUD' : 'GLOBAL SCENE' }}</span><strong>{{ cloud?.filename || '三维空间视图' }}</strong><span v-if="dataMode">{{ registrationPreview ? 'ICP 配准预览 · 原始数据未改写' : cloud?.asset_id && sourceInfo ? '按源坐标对齐 · 保留相对位置' : '局部坐标展示 · 非实际地理定位' }}</span></div>
+          <div class="scene-view-controls"><button :class="{ active: undergroundView }" :disabled="toolActive" @click="$emit('action', 'underground')">地下透视</button><button :class="{ active: freeBrowse }" :aria-pressed="freeBrowse" :disabled="!hasSceneData || toolActive" @click="$emit('action', 'browse')">{{ freeBrowse ? '退出浏览' : '自由浏览' }}</button><button :disabled="!hasSceneData || toolActive" @click="$emit('view', 'top')">俯视</button><button :disabled="!hasSceneData || toolActive" @click="$emit('view', 'side')">侧视</button><button :disabled="!hasSceneData || toolActive" @click="$emit('view', 'reset')">复位</button></div>
+          <div v-if="freeBrowse" class="browse-hud" role="status">
+            <strong>{{ browseCaptured ? '自由浏览中 · 横滚锁定' : browseDragMode ? '自由浏览 · WASD 移动，按住左键转向' : '正在捕获鼠标，可点击三维画面重试' }}</strong>
+            <span>W/S 前后 · A/D 侧移 · Q/E 升降 · Shift 加速 · Esc 退出</span>
+            <label>速度 <input aria-label="自由浏览速度（米每秒）" type="number" min="0.1" max="1000" step="0.1" :value="Number(browseSpeed.toFixed(1))" @change="$emit('browse-speed', $event.target.value)" /> m/s <small>滚轮调速</small></label>
+          </div>
+          <span v-if="freeBrowse && browseCaptured" class="browse-crosshair" aria-hidden="true">+</span>
+          <div class="scene-description"><span class="scene-eyebrow">{{ dataMode ? mesh ? 'LOCAL MESH' : 'LOCAL POINT CLOUD' : 'GLOBAL SCENE' }}</span><strong>{{ cloud?.filename || '三维空间视图' }}</strong><span v-if="dataMode">{{ registrationPreview ? 'ICP 配准预览 · 原始数据未改写' : cloud?.asset_id && sourceInfo ? '按源坐标对齐 · 保留相对位置' : '局部坐标展示 · 非实际地理定位' }}</span><span v-else :title="terrainStatus">{{ terrainStatus }}</span></div>
           <div v-if="activeTool === 'measure'" class="scene-measurement" role="status"><strong>距离量测 · {{ measurement.count }} 个点</strong><span>累计距离 {{ number(measurement.total) }} m</span><small>左键点击数据表面，右键清除并退出</small></div>
-          <div v-if="loading" class="scene-status" role="status"><span class="loading-ring"></span>正在读取默认点云</div>
-          <div v-else-if="!analysis && !hasSceneData" class="scene-status"><p>{{ error || '将点云放入 point_clouds 目录以开始展示' }}</p><button @click="$emit('action', 'reload')">重新加载</button></div>
-          <div v-if="analysis" class="scene-legend"><span>相对高度</span><i></i><span>低 → 高</span></div>
-          <div class="scene-interaction"><span>中键旋转</span><span>滚轮缩放</span><span>Shift + 左键平移</span></div>
+          <div v-if="loading && dataMode" class="scene-status" role="status"><span class="loading-ring"></span>正在读取默认点云</div>
+          <div v-else-if="dataMode && !analysis && !hasSceneData" class="scene-status"><p>{{ error || '将点云放入 point_clouds 目录以开始展示' }}</p><button @click="$emit('action', 'reload')">重新加载</button></div>
+          <div v-if="selectedLayer?.canEditPointSize && selectedLayer.colorMode === 'elevation'" class="scene-legend">
+            <span>{{ selectedLayer.elevationLabel }}</span><span>{{ elevationText(selectedLayer.elevationRange?.min) }}</span>
+            <i :style="{ background: ELEVATION_GRADIENT }"></i><span>{{ elevationText(selectedLayer.elevationRange?.max) }}</span>
+          </div>
+          <div v-else-if="selectedLayer?.canEditPointSize && selectedLayer.colorMode === 'solid'" class="scene-legend"><span>统一颜色</span><i :style="{ background: selectedLayer.pointColor }"></i></div>
+          <div v-if="!freeBrowse" class="scene-interaction"><template v-if="dataMode"><span>中键旋转</span><span>滚轮缩放</span><span>Shift + 左键平移</span></template><template v-else><span>左键平移</span><span>中键调整视角</span><span>滚轮缩放</span></template></div>
           <div class="scene-axis"><span class="axis-z">Z</span><span class="axis-y">Y</span><span class="axis-x">X</span><svg viewBox="0 0 70 70"><path d="M30 42V10" stroke="#6be4c4"/><path d="m30 42 27 13" stroke="#e0b761"/><path d="m30 42-22 14" stroke="#62a9f2"/></svg></div>
         </div>
         <div class="scene-toolbar" aria-label="三维场景工具">
@@ -71,7 +83,7 @@
         </section>
 
         <section v-if="!mesh" class="dash-card projection-card">
-          <div class="dash-card-heading"><h2>巷道平面投影</h2><span>XY</span></div>
+          <div class="dash-card-heading"><h2>平面投影</h2><span>XY</span></div>
           <div v-if="plan.length" class="projection-chart">
             <svg viewBox="0 0 300 162" role="img" aria-label="点云 XY 平面投影，基于预览点抽样">
               <path d="M20 10V143H290M20 43H290M20 76H290M20 109H290M74 10V143M128 10V143M182 10V143M236 10V143" class="chart-grid"/>
@@ -97,8 +109,11 @@
 </template>
 
 <script setup>
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import { outlierPercentText, outlierNote } from '../utils/outlierMetrics.js'
+import { ELEVATION_GRADIENT } from '../utils/pointCloudAppearance.js'
+const elevationText = value => Number.isFinite(value) ? value.toLocaleString('zh-CN', { maximumFractionDigits: 2 }) : '—'
+const sceneExpanded = ref(false)
 
 const props = defineProps({
   cloud: { type: Object, default: null }, loading: Boolean, error: { type: String, default: '' },
@@ -106,9 +121,11 @@ const props = defineProps({
   selectedLayerId: { type: String, default: null },
   fps: Number, frameMs: String, activeTool: String, toolActive: Boolean, activePanel: String,
   measurement: { type: Object, default: () => ({ count: 0, total: 0 }) },
-  registrationPreview: Boolean
+  registrationPreview: Boolean,
+  freeBrowse: Boolean, browseCaptured: Boolean, browseDragMode: Boolean, browseSpeed: { type: Number, default: 3 },
+  undergroundView: Boolean, terrainStatus: String
 })
-defineEmits(['action', 'view', 'toggle-layer', 'select-layer'])
+defineEmits(['action', 'view', 'toggle-layer', 'select-layer', 'browse-speed'])
 const analysis = computed(() => props.cloud?.analysis || null)
 const mesh = computed(() => props.cloud?.mesh_info || null)
 const sourceInfo = computed(() => analysis.value || mesh.value)
@@ -151,9 +168,11 @@ const tools = [
   { id: 'measure', label: '距离量测', path: 'm3 16 13-13 5 5L8 21 3 16Zm5-5 3 3m1-7 3 3' },
   { id: 'clip', label: '裁剪分析', path: 'M7 3v14h14M3 7h14v14M3 3l18 18' },
   { id: 'register', label: 'ICP配准', path: 'M3 4h7v7H3zM14 13h7v7h-7zM14 4h6v6m0-6-7 7M4 15v5h5m-5 0 7-7' },
+  { id: 'reconstruct', label: '泊松重建', path: 'm12 3 9 6-3 11H6L3 9l9-6Zm0 0L6 20m6-17 6 17M3 9h18M6 20l15-11M18 20 3 9' },
   { id: 'volume', label: '体积计算', path: 'm12 3 9 5v9l-9 5-9-5V8l9-5Zm0 10v9M3 8l9 5 9-5' },
   { id: 'goaf-volume', label: '采空区方量', path: 'M3 4h18v16H3zM3 10h9v10M8 4v6m9-6v16M3 15h18' },
   { id: 'assets', label: '本地数据', path: 'M7 17a5 5 0 1 1 1-10 6 6 0 0 1 11 3 4 4 0 0 1-1 8h-3M12 12v9m-3-3 3 3 3-3' },
+  { id: 'control-points', label: '导线控制点', path: 'm4 17 8-11 8 11M4 17h16M12 3v6M9 6h6M1 17h6m-3-3v6m13-3h6m-3-3v6' },
   { id: 'upload', label: '上传数据', path: 'M3 15v6h18v-6M12 3v13m-5-8 5-5 5 5' },
   { id: 'mode', label: '切换视图', path: 'M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12Zm10-3a3 3 0 1 0 0 6 3 3 0 0 0 0-6' },
   { id: 'settings', label: '场景设置', path: 'M4 6h16M4 12h16M4 18h16M9 3v6m7 0v6m-7 0v6' }
@@ -161,7 +180,7 @@ const tools = [
 </script>
 
 <style scoped>
-.mine-dashboard { --dash-line: #234151; --dash-muted: #7495a6; --dash-accent: #53dbd5; --dash-panel: #0c1d2a; position: fixed; inset: 0; display: grid; grid-template-rows: 68px 30px 88px minmax(0, 1fr) 26px; gap: 12px; padding: 0 20px 8px; background: #06121e; background-image: radial-gradient(ellipse at 48% -35%, #163b54 0%, transparent 62%); color: #dceaf2; font-family: 'Segoe UI', 'Microsoft YaHei', sans-serif; font-size: 12px; }
+.mine-dashboard { --dash-line: #234151; --dash-muted: #7495a6; --dash-accent: #53dbd5; --dash-panel: #0c1d2a; position: fixed; inset: 0; display: grid; grid-template-rows: 60px 24px 70px minmax(0, 1fr) 24px; gap: 10px; padding: 0 20px 8px; background: #06121e; background-image: radial-gradient(ellipse at 48% -35%, #163b54 0%, transparent 62%); color: #dceaf2; font-family: 'Segoe UI', 'Microsoft YaHei', sans-serif; font-size: 12px; }
 .dash-header { display: flex; align-items: center; gap: 24px; border-bottom: 1px solid #345568; position: relative; }
 .dash-header::after { content: ''; position: absolute; bottom: -1px; left: 0; width: 60px; height: 2px; background: var(--dash-accent); }
 .dash-brand { display: flex; align-items: center; gap: 12px; }
@@ -198,7 +217,7 @@ h1 { margin: 0; font-size: clamp(16px, 1.25vw, 25px); font-weight: 600; letter-s
 .kpi-content strong { font-size: clamp(24px, 1.9vw, 36px); font-family: Consolas, monospace; letter-spacing: -.5px; color: #eefafa; line-height: 1.1; font-weight: 500; }
 .kpi-content em { font-style: normal; color: #88a9b5; font-size: 12px; }
 .dash-kpi > small { margin-left: auto; color: #688b9d; font-size: 10px; white-space: nowrap; align-self: flex-end; }
-.dash-main { display: grid; grid-template-columns: minmax(240px, 21fr) minmax(330px, 58fr) minmax(240px, 21fr); gap: 14px; min-height: 0; }
+.dash-main { display: grid; grid-template-columns: clamp(190px, 15vw, 250px) minmax(0, 1fr) clamp(190px, 15vw, 250px); gap: 14px; min-height: 0; }
 .dash-column { display: grid; gap: 12px; min-height: 0; grid-template-rows: auto minmax(145px, 1fr) auto; }
 .dash-right { grid-template-rows: auto minmax(140px, 1fr) auto; }
 .dash-card { min-height: 0; background: linear-gradient(120deg, #0e2331df, #0a1927ed); border: 1px solid #233e4e; padding: 15px 17px; display: flex; flex-direction: column; overflow: hidden; }
@@ -266,7 +285,7 @@ h1 { margin: 0; font-size: clamp(16px, 1.25vw, 25px); font-weight: 600; letter-s
 .scene-interaction { position: absolute; left: 24px; bottom: 21px; display: flex; gap: 15px; color: #506f83; font-size: 10px; pointer-events: none; }
 .scene-axis { position: absolute; right: 20px; bottom: 17px; width: 65px; height: 65px; pointer-events: none; }
 .scene-axis svg { width: 65px; height: 65px; }.scene-axis span { position: absolute; font: 10px Consolas, monospace; }.axis-z { left: 25px; top: 0; color: #6be4c4; }.axis-y { left: 0; bottom: 0; color: #62a9f2; }.axis-x { right: 2px; bottom: 1px; color: #e0b761; }
-.scene-toolbar { display: grid; grid-template-columns: repeat(10, minmax(0, 1fr)); flex-shrink: 0; padding: 10px 8px; border-top: 1px solid #263f4c; background: #0c1e2c; }
+.scene-toolbar { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); flex-shrink: 0; padding: 10px 8px; border-top: 1px solid #263f4c; background: #0c1e2c; }
 .scene-toolbar button { display: flex; flex-direction: column; align-items: center; gap: 7px; color: #98b8c6; background: none; border: 0; border-right: 1px solid #233e4b; padding: 4px 1px; cursor: pointer; font-size: 10px; font-family: inherit; }
 .scene-toolbar button:last-child { border-right: 0; }.scene-toolbar svg { width: 19px; height: 19px; color: #71a6b4; }.scene-toolbar button:hover, .scene-toolbar button.active { color: #78e7dc; }.scene-toolbar button.active svg { color: #78e7dc; }.scene-toolbar button:disabled { opacity: .3; cursor: default; }
 .scene-footer { display: flex; justify-content: space-between; align-items: center; padding: 7px 12px; color: #63889a; font-size: 10px; border-top: 1px solid #1b3241; }
@@ -281,10 +300,10 @@ h1 { margin: 0; font-size: clamp(16px, 1.25vw, 25px); font-weight: 600; letter-s
 .dash-footer { display: flex; justify-content: space-between; align-items: center; color: #537589; font-size: 10px; gap: 12px; }.dash-footer > span:first-child { display: flex; align-items: center; gap: 7px; }.dash-footer button { background: none; border: 0; color: #7ba4b3; cursor: pointer; font: inherit; }
 .dash-empty { display: grid; place-items: center; color: #587e92; padding: 20px 0; font-size: 11px; flex: 1; }.dash-error { color: #dda088; font-size: 11px; line-height: 1.6; margin-top: 10px; }
 .loading-ring { width: 22px; height: 22px; border: 2px solid #214652; border-top-color: #64d8ce; border-radius: 50%; animation: dash-spin 1s linear infinite; }@keyframes dash-spin { to { transform: rotate(360deg); } }
-@media (min-width: 1700px) { .mine-dashboard { grid-template-rows: 82px 34px 104px minmax(0, 1fr) 28px; padding: 0 28px 12px; gap: 16px; }.dash-main { gap: 18px; }.dash-column { gap: 16px; }.dash-card { padding: 20px 22px; }.dash-facts { row-gap: 15px; font-size: 13px; }.quality-ring { width: 112px; height: 112px; }.source-reload { padding: 10px; }.scene-toolbar { padding: 15px 12px; }.scene-toolbar button { font-size: 12px; }.extent-row { margin-bottom: 19px; }.dash-card-heading h2 { font-size: 16px; }.dash-kpi { padding: 18px 28px; }.kpi-content > span { font-size: 14px; }.dash-kpi > small { font-size: 12px; }.card-footnote, .method-reminder p { font-size: 11px; } }
-@media (max-width: 1400px) { .mine-dashboard { gap: 10px; padding: 0 14px 6px; grid-template-rows: 62px 26px 78px minmax(0, 1fr) 24px; }.dash-header { gap: 14px; }.dash-brand { gap: 9px; }h1 { font-size: 16px; letter-spacing: 1px; }.dash-nav button { padding: 0 11px; font-size: 12px; }.dash-clock { padding-left: 14px; }.dash-main { gap: 10px; grid-template-columns: 240px minmax(300px, 1fr) 240px; }.dash-card { padding: 12px 13px; }.dash-card-heading { margin-bottom: 11px; }.dash-kpi { padding: 12px 16px; gap: 12px; }.dash-kpi > small { display: none; }.dash-facts { row-gap: 8px; font-size: 11px; }.source-name { margin-bottom: 10px; }.source-reload { margin-top: 11px; }.quality-ring { width: 74px; height: 74px; }.quality-ring strong { font-size: 16px; }.extent-row { margin-bottom: 10px; }.dash-card-heading > span { font-size: 8px; }.method-reminder { margin-top: 9px; padding-top: 8px; } }
+@media (min-width: 1700px) { .mine-dashboard { grid-template-rows: 68px 26px 80px minmax(0, 1fr) 24px; padding: 0 20px 8px; gap: 12px; }.dash-main { gap: 18px; }.dash-column { gap: 16px; }.dash-card { padding: 20px 22px; }.dash-facts { row-gap: 15px; font-size: 13px; }.quality-ring { width: 112px; height: 112px; }.source-reload { padding: 10px; }.scene-toolbar { padding: 15px 12px; }.scene-toolbar button { font-size: 12px; }.extent-row { margin-bottom: 19px; }.dash-card-heading h2 { font-size: 16px; }.dash-kpi { padding: 18px 28px; }.kpi-content > span { font-size: 14px; }.dash-kpi > small { font-size: 12px; }.card-footnote, .method-reminder p { font-size: 11px; } }
+@media (max-width: 1400px) { .mine-dashboard { gap: 8px; padding: 0 14px 6px; grid-template-rows: 56px 22px 64px minmax(0, 1fr) 24px; }.dash-header { gap: 14px; }.dash-brand { gap: 9px; }h1 { font-size: 16px; letter-spacing: 1px; }.dash-nav button { padding: 0 11px; font-size: 12px; }.dash-clock { padding-left: 14px; }.dash-main { gap: 10px; grid-template-columns: 190px minmax(0, 1fr) 190px; }.dash-card { padding: 12px 13px; }.dash-card-heading { margin-bottom: 11px; }.dash-kpi { padding: 12px 16px; gap: 12px; }.dash-kpi > small { display: none; }.dash-facts { row-gap: 8px; font-size: 11px; }.source-name { margin-bottom: 10px; }.source-reload { margin-top: 11px; }.quality-ring { width: 74px; height: 74px; }.quality-ring strong { font-size: 16px; }.extent-row { margin-bottom: 10px; }.dash-card-heading > span { font-size: 8px; }.method-reminder { margin-top: 9px; padding-top: 8px; } }
 @media (max-height: 780px) { .dash-column { gap: 9px; grid-template-rows: auto minmax(100px, 1fr) auto; }.source-name { margin-bottom: 8px; }.dash-facts { row-gap: 7px; }.source-reload { padding: 5px; margin-top: 9px; }.dash-card { padding-top: 11px; padding-bottom: 10px; }.dash-card-heading { margin-bottom: 9px; }.quality-ring { width: 68px; height: 68px; }.quality-ring strong { font-size: 15px; }.quality-content dl { gap: 3px; }.quality-content dd { font-size: 14px; }.card-footnote { margin-top: 5px; }.extent-row { margin-bottom: 9px; }.extent-row > div:first-child { margin-bottom: 6px; }.dashboard-layer-list { max-height: 68px; }.method-reminder { padding-top: 7px; margin-top: 7px; }.method-reminder p { line-height: 1.6; }.scene-toolbar { padding-top: 8px; padding-bottom: 8px; } }
-@media (max-width: 1080px) { .dash-nav { display: none; }.dash-clock { margin-left: auto; }.dash-main { grid-template-columns: 210px minmax(260px, 1fr) 210px; }.dash-card { padding-left: 10px; padding-right: 10px; }.dash-card-heading h2 { font-size: 12px; }.scene-description { max-width: 40%; }.scene-view-controls { right: 14px; }.dash-footer > span:nth-child(2) { display: none; }.kpi-icon { display: none; } }
+@media (max-width: 1080px) { .dash-nav { display: none; }.dash-clock { margin-left: auto; }.dash-main { grid-template-columns: 175px minmax(0, 1fr) 175px; }.dash-card { padding-left: 10px; padding-right: 10px; }.dash-card-heading h2 { font-size: 12px; }.scene-description { max-width: 40%; }.scene-view-controls { right: 14px; }.dash-footer > span:nth-child(2) { display: none; }.kpi-icon { display: none; } }
 .dash-left { grid-template-rows: minmax(0, 1fr) auto; }
 .dash-left.has-mesh { grid-template-rows: minmax(0, 1fr) auto auto; }
 .source-name, .source-reload, .source-card .dash-error { flex-shrink: 0; }
@@ -292,4 +311,26 @@ h1 { margin: 0; font-size: clamp(16px, 1.25vw, 25px); font-weight: 600; letter-s
 .attribute-facts { grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); row-gap: 0; }
 .attribute-facts dt, .attribute-facts dd { min-width: 0; padding: 9px 0; border-bottom: 1px solid #203947; overflow-wrap: anywhere; line-height: 1.6; }
 .attribute-facts dd { padding-left: 4px; }
+.scene-heading-actions { display: flex; align-items: center; gap: 10px; }
+.scene-view-controls { flex-wrap: wrap; justify-content: flex-end; max-width: 70%; }
+.scene-description > span:last-child { max-width: 300px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.scene-heading-actions button { border: 1px solid #345563; background: #102734; color: #a0c6d0; padding: 4px 8px; font: inherit; font-size: 11px; cursor: pointer; }
+.scene-view-controls button.active { color: #91f1df; background: #1b4a50; }
+.browse-hud { position: absolute; left: 18px; bottom: 18px; z-index: 3; max-width: calc(100% - 120px); padding: 12px 15px; display: flex; flex-direction: column; gap: 7px; background: #0b2433ed; border: 1px solid #3c6e78; border-radius: 4px; color: #b7d5de; font-size: 11px; }
+.browse-hud strong { color: #83e6d6; font-size: 12px; font-weight: 500; }
+.browse-hud label { display: flex; align-items: center; gap: 8px; }
+.browse-hud input { box-sizing: border-box; width: 76px; padding: 4px 6px; background: #102a3b; color: #d9eaf2; border: 1px solid #46707c; border-radius: 3px; font: inherit; }
+.browse-hud small { color: #7d9eab; }
+.browse-crosshair { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); pointer-events: none; color: #e1ffffa6; font: 22px monospace; }
+.mine-dashboard.scene-expanded { grid-template-rows: 60px minmax(0, 1fr) 24px; }
+.scene-expanded .dash-context, .scene-expanded .dash-kpis, .scene-expanded .dash-column { display: none; }
+.scene-expanded .dash-main { grid-template-columns: minmax(0, 1fr); }
+.scene-expanded .dash-scene { grid-column: 1; }
+@media (max-width: 850px) {
+  .dash-main { grid-template-columns: minmax(0, 1fr); }
+  .dash-column { display: none; }
+  .scene-toolbar { grid-template-columns: repeat(5, minmax(0, 1fr)); row-gap: 10px; }
+  .scene-description { max-width: 35%; font-size: 10px; }
+  .browse-hud { max-width: calc(100% - 60px); }
+}
 </style>

@@ -30,6 +30,75 @@ def simple_glb():
 
 
 class AssetTests(unittest.TestCase):
+    def test_automatic_upload_categories_and_ply_content_detection(self):
+        vertices = b'ply\nformat ascii 1.0\nelement vertex 3\nproperty float x\nproperty float y\nproperty float z\nend_header\n0 0 0\n1 0 0\n0 1 0\n'
+        faces = vertices.replace(b'end_header', b'element face 1\nproperty list uchar int vertex_indices\nend_header') + b'3 0 1 2\n'
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            app = create_app(root/'app.db', root/'default')
+            with TestClient(app) as client:
+                for filename, payload, expected in [
+                    ('cloud.xyz', b'0 0 0\n1 2 3\n', 'point_cloud'),
+                    ('model.obj', b'v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n', 'model'),
+                    ('model.glb', simple_glb(), 'model'),
+                    ('height.tif', b'II*\0' + bytes(20), 'terrain'),
+                    ('vertices.ply', vertices, 'point_cloud'), ('faces.ply', faces, 'model')]:
+                    response = client.post('/api/assets', files={'file': (filename, payload)})
+                    self.assertEqual(response.status_code, 202, response.text)
+                    ready = self.wait_job(app, client, response.json()['id'])
+                    self.assertEqual(ready['status'], 'COMPLETE', ready)
+                    self.assertEqual(ready['kind'], expected)
+
+    def test_explicit_upload_category_is_saved_and_incompatible_content_is_rejected(self):
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            app = create_app(root/'app.db', root/'default')
+            with TestClient(app) as client:
+                for filename, payload, kind in [('points.xyz',b'0 0 0\n1 0 0\n','point_cloud'),
+                                                 ('model.glb',simple_glb(),'model'),
+                                                 ('height.tif',b'II*\0' + bytes(20),'terrain')]:
+                    response=client.post('/api/assets',files={'file':(filename,payload)},data={'kind':kind})
+                    self.assertEqual(response.status_code,202,response.text)
+                    self.assertEqual(response.json()['kind'],kind)
+                    ready=self.wait_job(app,client,response.json()['id'])
+                    self.assertEqual(ready['kind'],kind)
+                    self.assertEqual(ready['status'],'COMPLETE',ready)
+                for filename,kind in [('a.las','model'),('a.glb','terrain'),('a.tif','point_cloud')]:
+                    response=client.post('/api/assets',files={'file':(filename,b'not used')},data={'kind':kind})
+                    self.assertEqual(response.status_code,400,response.text)
+                self.assertEqual(client.post('/api/assets',files={'file':('a.xyz',b'0 0 0')},data={'kind':'invalid'}).status_code,422)
+                vertices=b'ply\nformat ascii 1.0\nelement vertex 3\nproperty float x\nproperty float y\nproperty float z\nend_header\n0 0 0\n1 0 0\n0 1 0\n'
+                faces=vertices.replace(b'end_header',b'element face 1\nproperty list uchar int vertex_indices\nend_header')+b'3 0 1 2\n'
+                for payload,kind in [(vertices,'model'),(faces,'point_cloud')]:
+                    response=client.post('/api/assets',files={'file':('a.ply',payload)},data={'kind':kind})
+                    self.assertEqual(response.status_code,400,response.text)
+                    self.assertIn('PLY',response.json()['detail'])
+
+    def test_category_filter_uses_persisted_kind_and_excludes_removed_assets(self):
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            with TestClient(create_app(root/'app.db', root/'default')) as client:
+                with connect_database(root/'app.db') as connection:
+                    for name, kind, extension, status, deleted in [
+                        ('cloud', 'point_cloud', '.ply', 'COMPLETE', None),
+                        ('mesh', 'model', '.ply', 'COMPLETE', None),
+                        ('elevation', 'terrain', '.tif', 'COMPLETE', None),
+                        ('failed', 'point_cloud', '.las', 'ERROR', None),
+                        ('removed', 'terrain', '.tif', 'COMPLETE', '2026-12-13'),
+                    ]:
+                        connection.execute('''INSERT INTO assets
+                            (name,source_name,source_extension,kind,status,size_bytes,coordinate_unit,created_at,deleted_at)
+                            VALUES (?,?,?,?,?,1,'m','2026-12-13',?)''',
+                            (name,name+extension,extension,kind,status,deleted))
+                self.assertEqual(len(client.get('/api/assets').json()['items']),4)
+                for kind, names in [('point_cloud', ['failed','cloud']),('model',['mesh']),('terrain',['elevation'])]:
+                    items=client.get('/api/assets',params={'kind':kind}).json()['items']
+                    self.assertEqual([item['name'] for item in items],names)
+                    self.assertTrue(all(item['kind']==kind for item in items))
+                self.assertEqual(client.get('/api/assets?kind=invalid').status_code,422)
+            with TestClient(create_app(root/'app.db',root/'default')) as client:
+                self.assertEqual(client.get('/api/assets?kind=model').json()['items'][0]['name'],'mesh')
+
     def wait_job(self, app, client, asset_id):
         app.state.asset_store.executor.submit(lambda: None).result(timeout=30)
         return client.get(f'/api/assets/{asset_id}').json()

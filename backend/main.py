@@ -22,6 +22,11 @@ from backend.assets import AssetStore, asset_router
 from backend.config import format_size_limit
 from backend.registration import RegistrationStore, registration_router
 from backend.goaf_volume import GoafVolumeStore, goaf_volume_router
+from backend.terrain import terrain_router, service_config
+from backend.examples.surface_underground import example_router
+from backend.control_points import control_point_router
+from backend.reconstruction import ReconstructionStore, reconstruction_router
+from backend.georeference import point_cloud_georeference
 
 
 DEFAULT_DATABASE_PATH = Path(__file__).resolve().parent / "data" / "app.db"
@@ -76,18 +81,28 @@ def create_app(database_path: str | Path | None = None,
     application.include_router(asset_router(assets))
     application.include_router(registration_router(registrations))
     application.include_router(goaf_volume_router(GoafVolumeStore(assets)))
+    terrain_config = db_path.parent / 'tianditu.json'
+    application.include_router(terrain_router(db_path.parent / 'terrain-cache', terrain_config))
+    application.include_router(example_router(db_path.parent / 'scene-examples'))
+    application.include_router(control_point_router())
+    application.include_router(reconstruction_router(ReconstructionStore(assets)))
 
     @application.get('/api/config', tags=['系统'])
     def client_config():
         return {'max_upload_bytes': assets.max_upload_bytes,
                 'max_upload_label': format_size_limit(assets.max_upload_bytes),
-                'max_tiling_points': assets.max_tiling_points}
+                'max_tiling_points': assets.max_tiling_points,
+                'terrain': service_config(terrain_config)}
 
     @application.get("/api/point-cloud/default", tags=["点云分析"])
     def get_default_point_cloud():
         """Read statistics and a bounded preview from the same configured source."""
         try:
-            return default_cloud.read(assets.max_upload_bytes)
+            cloud = default_cloud.read(assets.max_upload_bytes)
+            if cloud.get('analysis'):
+                source, _ = default_cloud.select()
+                return {**cloud, 'georeference': point_cloud_georeference(source, cloud['analysis'])}
+            return cloud
         except PointCloudError as error:
             raise HTTPException(400, str(error)) from error
         except (ValueError, UnicodeError, EOFError, OSError, KeyError, LaspyException, PlyParseError) as error:

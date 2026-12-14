@@ -1,12 +1,25 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { Cartesian3, Matrix4, Transforms } from 'cesium'
-import { sourceCenterMeters, pointCloudModelMatrix } from '../src/utils/pointCloudPlacement.js'
+import { sourceCenterMeters, pointCloudModelMatrix, georeferencedPointCloudMatrix } from '../src/utils/pointCloudPlacement.js'
 
 const enu = Transforms.eastNorthUpToFixedFrame(Cartesian3.fromDegrees(116.397, 39.908, 50))
 const centers = [[609300, 3615150, 1390], [609420, 3615140, 1398]]
 const extras = (index, mode = 'centered_local') => ({
   coordinateMode: mode, sourceCenter: centers[index], sourceUnit: 'm'
+})
+
+test('declared CRS placement restores centered/source tiles and registration without Beijing recentering', () => {
+  const world = Transforms.eastNorthUpToFixedFrame(Cartesian3.fromDegrees(110, 32, 1390))
+  const location = { status: 'located', source_to_world: Array.from({ length: 16 }, (_, i) => world[i]) }
+  const point = new Cartesian3(609365, 3615145, 1395)
+  const expected = Matrix4.multiplyByPoint(world, point, new Cartesian3())
+  for (const mode of ['centered_local', 'source_cartesian']) {
+    const model = georeferencedPointCloudMatrix(location, extras(0, mode))
+    const source = mode === 'source_cartesian' ? point : Cartesian3.subtract(point, Cartesian3.fromArray(centers[0]), new Cartesian3())
+    assert.ok(Cartesian3.distance(Matrix4.multiplyByPoint(model, source, new Cartesian3()), expected) < 1e-6)
+  }
+  assert.throws(() => georeferencedPointCloudMatrix({ status: 'unlocated' }, extras(0)), /定位/)
 })
 
 test('legacy and new tiles share source placement, independent of load order and units', () => {

@@ -70,5 +70,15 @@ def initialize_database(path: Path) -> None:
             id TEXT PRIMARY KEY, status TEXT NOT NULL, percent INTEGER NOT NULL DEFAULT 0,
             parameters_json TEXT NOT NULL, result_json TEXT, error TEXT, created_at TEXT NOT NULL
         )''')
+        connection.execute('''CREATE TABLE IF NOT EXISTS reconstructions (
+            id TEXT PRIMARY KEY, status TEXT NOT NULL, percent INTEGER NOT NULL DEFAULT 0,
+            parameters_json TEXT NOT NULL, result_json TEXT, error TEXT, created_at TEXT NOT NULL
+        )''')
+        if 'georeference_json' not in {row['name'] for row in connection.execute('PRAGMA table_info(assets)')}:
+            connection.execute('ALTER TABLE assets ADD COLUMN georeference_json TEXT')
         if 'mesh_info_json' not in {row['name'] for row in connection.execute('PRAGMA table_info(assets)')}:
             connection.execute('ALTER TABLE assets ADD COLUMN mesh_info_json TEXT')
+        if 'source_crs' not in {row['name'] for row in connection.execute('PRAGMA table_info(assets)')}:
+            connection.execute('ALTER TABLE assets ADD COLUMN source_crs TEXT')
+        if 'source_crs_note' not in {row['name'] for row in connection.execute('PRAGMA table_info(assets)')}:
+            connection.execute('ALTER TABLE assets ADD COLUMN source_crs_note TEXT')

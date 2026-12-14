@@ -31,7 +31,7 @@
             </div>
           </div>
         </div>
-        <div v-else class="empty-hint">暂无上传任务，可从「本地数据」选择文件</div>
+        <div v-else class="empty-hint">暂无上传任务，可从「上传数据」选择文件</div>
     </div>
 
     <div class="section">
@@ -71,30 +71,8 @@
             <span class="perf-label">{{ row.label }}</span>
             <span class="perf-value">{{ row.value }}</span>
           </div>
-          <div v-if="selectedLayer.canEditPointSize" class="props-editor">
-            <label class="props-editor-label" :for="`point-size-${selectedLayer.id}`">Point size</label>
-            <div class="point-size-control">
-              <input
-                :id="`point-size-${selectedLayer.id}`"
-                class="point-size-range"
-                type="range"
-                min="1"
-                max="20"
-                step="0.5"
-                :value="selectedLayer.pointSize"
-                @input="emitPointSize(selectedLayer.id, $event.target.value)"
-              />
-              <input
-                class="point-size-input"
-                type="number"
-                min="1"
-                max="20"
-                step="0.5"
-                :value="selectedLayer.pointSize"
-                @input="emitPointSize(selectedLayer.id, $event.target.value)"
-              />
-            </div>
-          </div>
+          <PointCloudStyle v-if="selectedLayer.canEditPointSize" :layer="selectedLayer"
+            @size="$emit('update-layer-point-size', $event)" @appearance="$emit('update-layer-appearance', $event)" />
         </template>
         <div v-else class="empty-hint">请先选择一个图层查看属性</div>
         </div>
@@ -180,6 +158,7 @@
 
 <script setup>
 import { reactive, ref, computed, onMounted, onUnmounted } from 'vue'
+import PointCloudStyle from './PointCloudStyle.vue'
 
 const props = defineProps({
   layers: Array,
@@ -188,7 +167,7 @@ const props = defineProps({
   uploading: { type: Boolean, default: false },
   perfStats: { type: Object, default: () => ({ fps: 0, frameMs: '0.0', tilesLoaded: 0, tilesVisible: 0, memoryMB: '0.0', points: 0 }) },
   clipRegions: { type: Array, default: () => [] },
-  clipTargetTilesetId: { type: Number, default: null },
+  clipTargetTilesetId: { type: [Number, String], default: null },
   tilesets: { type: Array, default: () => [] },
   selectedLayerId: { type: String, default: null }
 })
@@ -203,7 +182,8 @@ const emit = defineEmits([
   'toggle-clip-inverse',
   'set-clip-target',
   'select-layer',
-  'update-layer-point-size'
+  'update-layer-point-size',
+  'update-layer-appearance'
 ])
 
 function formatCount(value) {
@@ -249,13 +229,6 @@ function onContextAction(action) {
   if (action === 'zoom') emit('zoom-to-layer', { id: layerId })
   else if (action === 'delete') emit('delete-layer', { id: layerId })
   else if (action === 'props') emit('show-layer-props', { id: layerId })
-}
-
-function emitPointSize(layerId, value) {
-  emit('update-layer-point-size', {
-    id: layerId,
-    pointSize: Number(value)
-  })
 }
 
 function hideContextMenu() {
@@ -425,12 +398,6 @@ onUnmounted(() => {
   text-align: right;
   overflow-wrap: anywhere;
 }
-.props-editor { display: flex; flex-direction: column; gap: 6px; }
-.props-editor-label { font-family: 'Inter',sans-serif; font-size: 11px; color: var(--text-secondary); }
-.point-size-control { display: grid; grid-template-columns: minmax(0, 1fr) 56px; align-items: center; gap: 8px; }
-.point-size-range { width: 100%; accent-color: var(--accent-teal); }
-.point-size-input { width: 56px; box-sizing: border-box; padding: 5px 6px; background: rgba(9,30,66,0.55); border: 1px solid var(--border-subtle); border-radius: var(--radius-sm); color: var(--text-primary); font-family: 'JetBrains Mono',monospace; font-size: 11px; }
-.point-size-input:focus { outline: none; border-color: var(--border-accent); box-shadow: 0 0 0 2px rgba(0,229,255,0.1); }
 .context-menu { position: fixed; z-index: 1000; background: rgba(7,26,58,0.92); backdrop-filter: blur(16px); border: 1px solid rgba(0,229,255,0.28); border-radius: var(--radius-md); padding: 4px 0; min-width: 140px; box-shadow: 0 8px 32px rgba(0,0,0,0.6), 0 0 16px rgba(0,229,255,0.12); overflow: hidden; }
 .context-item { padding: 8px 14px; cursor: pointer; font-family: 'Inter',sans-serif; font-size: 12px; color: var(--text-secondary); transition: background 0.12s, color 0.12s; }
 .context-item:hover { background: var(--bg-hover); color: var(--text-primary); }

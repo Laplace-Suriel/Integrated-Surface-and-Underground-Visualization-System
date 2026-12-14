@@ -13,7 +13,7 @@ import laspy
 
 from fastapi import APIRouter, File, Form, HTTPException, Response, UploadFile
 from fastapi.responses import FileResponse
-from typing import Literal
+from typing import Annotated, Literal
 
 from backend.asset_formats import publish_glb, unpack_tiles
 from backend.database import connect_database
@@ -22,6 +22,13 @@ from backend.default_point_cloud import DefaultPointCloud, preview_from_cache
 from backend.point_cloud import analyze_point_cloud, PointCloudError, SUPPORTED_EXTENSIONS
 from backend.tiling import tile_point_cloud
 from backend.mesh import ply_has_faces, publish_mesh
+from backend.georeference import point_cloud_georeference, validate_source_crs
+from pydantic import BaseModel, Field
+
+
+class AssetLocation(BaseModel):
+    source_crs: str = Field(default='', max_length=40)
+    note: str = Field(default='', max_length=500)
 
 
 ASSET_EXTENSIONS = SUPPORTED_EXTENSIONS | {'.obj', '.zip', '.glb', '.tif', '.tiff', '.geotiff'}
@@ -44,6 +51,7 @@ class AssetStore:
             connection.execute("UPDATE assets SET status='ERROR', error='后端在处理完成前停止，请重新上传' WHERE status IN ('UPLOADING', 'QUEUED', 'PROCESSING')")
             connection.execute("UPDATE registrations SET status='ERROR', error='后端在配准完成前停止，请重新计算' WHERE status IN ('QUEUED','PROCESSING')")
             connection.execute("UPDATE goaf_volumes SET status='ERROR', error='后端在土方量计算完成前停止，请重新计算' WHERE status IN ('QUEUED','PROCESSING')")
+            connection.execute("UPDATE reconstructions SET status='ERROR', error='后端在重建完成前停止，请重新计算' WHERE status IN ('QUEUED','PROCESSING')")
         self.executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix='asset-processor')
 
     def close(self):
@@ -67,10 +75,18 @@ class AssetStore:
         data['tileset_url'] = f'/api/assets/{data["id"]}/tiles/{tileset_path}' if tileset_path and data['status'] == 'COMPLETE' else None
         data['source_url'] = f'/api/assets/{data["id"]}/source'
         data['type'] = 'DEM' if data['kind'] == 'terrain' else '3DTILES'
+        saved_location = data.pop('georeference_json', None)
+        if saved_location:
+            data['georeference'] = json.loads(saved_location)
+        if data['kind'] == 'point_cloud':
+            data['georeference'] = point_cloud_georeference(
+                self.root / str(data['id']) / ('source' + data['source_extension']), data['analysis'], data.get('source_crs'))
+            if data.get('source_crs_note'):
+                data['georeference']['note'] = data['source_crs_note']
         return data
 
     def update(self, asset_id, **fields):
-        allowed = {'status', 'percent', 'tileset_path', 'analysis_json', 'mesh_info_json', 'kind', 'error'}
+        allowed = {'status', 'percent', 'tileset_path', 'analysis_json', 'mesh_info_json', 'kind', 'error', 'source_crs', 'source_crs_note'}
         if not fields or not set(fields).issubset(allowed):
             raise ValueError('Invalid asset update')
         with connect_database(self.database) as connection:
@@ -167,13 +183,19 @@ def asset_router(store: AssetStore):
     router = APIRouter(prefix='/api/assets', tags=['本地数据资产'])
 
     @router.get('')
-    def list_assets():
+    def list_assets(kind: Literal['point_cloud', 'model', 'terrain'] | None = None):
         with connect_database(store.database) as connection:
-            rows = connection.execute('SELECT * FROM assets WHERE deleted_at IS NULL ORDER BY id DESC').fetchall()
+            query = 'SELECT * FROM assets WHERE deleted_at IS NULL'
+            parameters = ()
+            if kind is not None:
+                query += ' AND kind=?'
+                parameters = (kind,)
+            rows = connection.execute(query + ' ORDER BY id DESC', parameters).fetchall()
         return {'items': [store.public(row) for row in rows]}
 
     @router.post('', status_code=202)
-    def upload_asset(file: UploadFile = File(...), coordinate_unit: Literal['m', 'cm', 'mm'] = Form('m')):
+    def upload_asset(file: UploadFile = File(...), coordinate_unit: Literal['m', 'cm', 'mm'] = Form('m'),
+                     kind: Annotated[Literal['point_cloud', 'model', 'terrain'] | None, Form()] = None):
         filename = (file.filename or '').replace('\\', '/').rsplit('/', 1)[-1]
         extension = Path(filename).suffix.lower()
         asset_id = None
@@ -184,8 +206,14 @@ def asset_router(store: AssetStore):
                 raise HTTPException(413, f'本地上传单文件最大 {format_size_limit(store.max_upload_bytes)}')
             if file.size == 0:
                 raise HTTPException(400, '请选择非空文件')
-            kind = ('point_cloud' if extension in SUPPORTED_EXTENSIONS else
+            selected_kind = kind
+            inferred_kind = ('point_cloud' if extension in SUPPORTED_EXTENSIONS else
                     'terrain' if extension in {'.tif', '.tiff', '.geotiff'} else 'model')
+            allowed = {'point_cloud': SUPPORTED_EXTENSIONS, 'model': {'.obj','.ply','.glb','.zip'},
+                       'terrain': {'.tif','.tiff','.geotiff'}}
+            if selected_kind and extension not in allowed[selected_kind]:
+                raise HTTPException(400, '文件格式与所选数据类型不符，请选择点云、模型或 DEM 对应文件')
+            kind = selected_kind or inferred_kind
             with connect_database(store.database) as connection:
                 cursor = connection.execute(
                     '''INSERT INTO assets (name, source_name, source_extension, kind, status, size_bytes,
@@ -205,19 +233,39 @@ def asset_router(store: AssetStore):
                     stream.write(block)
             if not size:
                 raise HTTPException(400, '请选择非空文件')
+            if selected_kind and extension == '.ply':
+                actual_kind = 'model' if ply_has_faces(folder / 'source.ply') else 'point_cloud'
+                if actual_kind != selected_kind:
+                    raise HTTPException(400, 'PLY 内容与所选类型不符：含面的 PLY 请选择模型，只有顶点的 PLY 请选择点云')
             with connect_database(store.database) as connection:
                 connection.execute("UPDATE assets SET status='QUEUED', size_bytes=? WHERE id=?", (size, asset_id))
             store.executor.submit(store.process, asset_id)
             return store.public(store.row(asset_id))
         except Exception as error:
             if asset_id is not None:
-                store.update(asset_id, status='ERROR', error='文件接收失败，请重新上传')
+                store.update(asset_id, status='ERROR', error=error.detail if isinstance(error, HTTPException) else '文件接收失败，请重新上传')
             raise
         finally:
             file.file.close()
 
     @router.get('/{asset_id}')
     def asset_detail(asset_id: int):
+        return store.public(store.row(asset_id))
+
+    @router.patch('/{asset_id}/location')
+    def asset_location(asset_id: int, body: AssetLocation):
+        row = store.row(asset_id)
+        if row['kind'] != 'point_cloud' or row['status'] != 'COMPLETE':
+            raise HTTPException(409, '请先完成点云处理后设置坐标系。')
+        try:
+            crs = validate_source_crs(body.source_crs)
+        except ValueError as error:
+            raise HTTPException(400, str(error)) from error
+        analysis = json.loads(row['analysis_json']) if row.get('analysis_json') else None
+        location = point_cloud_georeference(store.root / str(asset_id) / ('source' + row['source_extension']), analysis, crs)
+        if crs and location['status'] != 'located':
+            raise HTTPException(400, location['reason'])
+        store.update(asset_id, source_crs=crs, source_crs_note=body.note.strip() if crs else None)
         return store.public(store.row(asset_id))
 
     @router.get('/{asset_id}/preview')

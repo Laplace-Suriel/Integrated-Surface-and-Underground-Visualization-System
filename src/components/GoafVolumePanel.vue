@@ -23,7 +23,6 @@
         <p class="hint">面积占比以 XY 包围矩形为分母；凹部、缺测和净高未达标区均不计入，不代表测量完整率。</p>
         <div v-if="job.id === demoJobId" class="verification" :class="{ failed: Math.abs(result.volume_m3 - 735) > .0001 }" role="status">示例验证{{ Math.abs(result.volume_m3 - 735) <= .0001 ? '通过' : '未通过' }}：理论 735.000 m³，绝对误差 {{ number(Math.abs(result.volume_m3 - 735), 6) }} m³（{{ number(Math.abs(result.volume_m3 - 735) / 735 * 100, 6) }}%）</div>
         <div class="plan"><svg viewBox="0 0 360 206" role="img" aria-label="采空区有效网格 XY 投影，颜色代表平均净高"><path d="M20 10V186H350" stroke="#3d6070" fill="none"/><rect v-for="(cell, i) in plan" :key="i" :x="cell.x" :y="cell.y" :width="cell.w" :height="cell.h" :fill="cell.color"><title>平均净高 {{ number(cell.height) }} m</title></rect><text x="338" y="201">X</text><text x="5" y="16">Y</text></svg><p>有效网格 XY 投影 · 低净高 <i></i> 高净高{{ result.preview.sampled ? ' · 抽样预览' : '' }}</p></div>
-        <div class="actions"><button @click="download">下载计算报告 JSON</button></div>
         <details><summary>计算方法与适用范围</summary><p class="hint">点云按 XY 归并到最近网格节点，节点最低/最高 Z 为底板/顶板。每个有效四边形沿同一对角线划分为两个三角形，积分净高 × 投影面积。仅支持每个 XY 位置一个空腔的顶底板包络。</p><p v-for="note in result.warnings" :key="note" class="hint">{{ note }}</p></details>
       </template>
     </div>
@@ -134,12 +133,6 @@ const plan = computed(() => {
     w: w * scale, h: h * scale, height, color: `hsl(${205 - 75 * (height - r.min_thickness_m) / (r.max_thickness_m - r.min_thickness_m || 1)} 58% 58%)` }))
 })
 
-function download() {
-  const blob = new Blob([JSON.stringify(job.value, null, 2)], { type: 'application/json' })
-  const url = URL.createObjectURL(blob), link = document.createElement('a')
-  link.href = url; link.download = `goaf-volume-${job.value.id}.json`; link.click()
-  setTimeout(() => URL.revokeObjectURL(url), 1000)
-}
 onUnmounted(() => { controller.abort(); clearTimeout(pollTimer) })
 </script>
 
